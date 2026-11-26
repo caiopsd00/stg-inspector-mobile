@@ -44,7 +44,12 @@
         }
       ],
       "expo-secure-store",
-      ["expo-screen-orientation", { "initialOrientation": "DEFAULT" }],
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "DEFAULT"
+        }
+      ],
       "expo-font",
       "expo-web-browser",
       "expo-asset"
@@ -52,6 +57,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "7c7cd29b-5a41-425e-98b2-0976be0ed3ba"
+      }
     }
   }
 }
