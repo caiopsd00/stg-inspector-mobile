@@ -31,7 +31,11 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env*
+!.env.example
+!.env.production.example
+dist-android/
+coverage/
 
 # typescript
 *.tsbuildinfo
@@ -41,3 +45,29 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Private service credentials, signing keys and data copies
+credentials/
+secrets/
+*credentials*.json
+*service-account*.json
+*service_account*.json
+*.keystore
+*.pfx
+*.dump
+backups/
+
+# Tokens de registros privados e arquivos de login locais
+.npmrc
+.netrc
+
+# Backups locais e instaladores gerados
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.apk
+*.aab
+*.ipa
+
+# Modelo interno legado: o PDF oficial é servido pela API.
+/assets/templates/inspecao-final-assinatura.docx

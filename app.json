@@ -1,40 +1,53 @@
 {
   "expo": {
-    "name": "stg-inspector-mobile",
-    "slug": "stg-inspector-mobile",
+    "name": "BR LIFT",
+    "slug": "brlift",
     "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "stginspectormobile",
+    "orientation": "default",
+    "icon": "./assets/brand/app-icon.png",
+    "scheme": "brlift",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/brand/app-icon.png",
+      "bundleIdentifier": "com.brlift.operacoes"
     },
     "android": {
+      "package": "com.brlift.operacoes",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#cae211",
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "monochromeImage": "./assets/brand/adaptive-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/brand/app-icon.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "android": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 76
-          }
+          "backgroundColor": "#2a2a2e",
+          "image": "./assets/brand/brlift-lime.png",
+          "imageWidth": 160,
+          "resizeMode": "contain"
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permita que a BR LIFT acesse imagens para anexar aos relatórios.",
+          "cameraPermission": "Permita que a BR LIFT acesse a câmera para registrar evidências.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-secure-store",
+      ["expo-screen-orientation", { "initialOrientation": "DEFAULT" }],
+      "expo-font",
+      "expo-web-browser",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

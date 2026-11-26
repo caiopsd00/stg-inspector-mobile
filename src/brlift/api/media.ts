@@ -1,0 +1,125 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system/legacy";
+import * as SecureStore from "expo-secure-store";
+
+import { readFileAsBase64DataUrlAsync } from "@/features/inspections/storage/inspectionStorage";
+import { createId } from "@/shared/utils/id";
+import { databaseHeaders, workspaceKey } from "../workspace";
+import { API, ApiError, request, SESSION_TOKEN_KEY } from "./client";
+import type { Kind } from "@/contracts/domain";
+import { assertApiConfigured } from "./environment";
+import { assertCurrentSession, getSessionScope, type SessionScope } from "../session-scope";
+type PublishContext = { kind: Kind; recordId: string; requireCapture?: boolean; signerRole?: "technician" | "client"; checkSession?: () => void };
+
+type MediaValue = Record<string, unknown> & { uri: string; name?: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isMediaValue(value: Record<string, unknown>): value is MediaValue {
+  return typeof value.uri === "string";
+}
+
+function downloadedMediaDirectory(base: string, databaseId: string | null, recordId: string) {
+  return `${base}brlift-downloads/${databaseId}/${recordId}/`;
+}
+
+function isDownloadedSignature(value: MediaValue, context: PublishContext) {
+  const base = FileSystem.documentDirectory;
+  if (!base || typeof value.id !== "string") return false;
+  const path = downloadedMediaDirectory(base, getSessionScope().databaseId, context.recordId) + value.id;
+  return value.uri === path + ".png" || value.uri === path + ".jpg";
+}
+
+export async function publishPayload(value: unknown, context?: PublishContext): Promise<unknown> {
+  if (Array.isArray(value)) {
+    const result: unknown[] = [];
+    for (const item of value) result.push(await publishPayload(item, context));
+    return result;
+  }
+  if (!isRecord(value)) return value;
+
+  if (isMediaValue(value)) {
+    if (value.uri.startsWith("/api/media/")) return value;
+    if (value.id && (!context?.signerRole || value.captureId || isDownloadedSignature(value, context)))
+      return { ...value, uri: "/api/media/" + value.id };
+    const signature = context?.signerRole && context.requireCapture ? {
+      kind: context.kind, recordId: context.recordId, signerRole: context.signerRole,
+      signerName: typeof value.signerName === "string" ? value.signerName.trim() : "",
+    } : undefined;
+    if (signature && !signature.signerName) throw new ApiError("Informe o nome de quem assinou. A assinatura continua salva neste aparelho.", 422);
+    const key = workspaceKey(`media:${signature ? JSON.stringify(signature) + ":" : ""}${value.uri}`);
+    const cached = await AsyncStorage.getItem(key);
+    if (cached) return { ...value, ...JSON.parse(cached) };
+
+    const dataUrl = value.uri.startsWith("data:")
+      ? value.uri
+      : await readFileAsBase64DataUrlAsync(value.uri);
+    context?.checkSession?.();
+    const result = await request<{ media: Record<string, unknown> }>("/media", {
+      dataUrl,
+      name: value.name || "imagem",
+      ...(signature ? { signature } : {}),
+    });
+    await AsyncStorage.setItem(key, JSON.stringify(result.media));
+    return { ...value, ...result.media };
+  }
+
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    // The inspection read API can return the client signature twice. The
+    // canonical field wins, including null when the user explicitly clears it.
+    if (key === "signature" && context?.kind === "inspections" && value.clientSignature !== undefined) continue;
+    if (!["signatureUri", "signatureDataUrl", "finalJsonUri"].includes(key)) {
+      const signerRole = key === "technicianSignature" ? "technician" : ["clientSignature", "signature"].includes(key) ? "client" : undefined;
+      result[key] = await publishPayload(item, context ? { ...context, signerRole } : undefined);
+    }
+  }
+  if (value.clientSignature === undefined && !value.signature && (value.signatureDataUrl || value.signatureUri)) {
+    result.signature = await publishPayload({
+      uri: value.signatureUri || value.signatureDataUrl,
+      name: "assinatura.png",
+    });
+  }
+  return result;
+}
+
+export async function localizeMedia(value: unknown, recordId: string, scope: SessionScope = getSessionScope()): Promise<unknown> {
+  if (Array.isArray(value)) {
+    const result: unknown[] = [];
+    for (const item of value) result.push(await localizeMedia(item, recordId, scope));
+    return result;
+  }
+  if (!isRecord(value)) return value;
+
+  if (typeof value.uri === "string" && value.uri.startsWith("/api/media/")) {
+    assertApiConfigured();
+    assertCurrentSession(scope);
+    const base = FileSystem.documentDirectory;
+    if (!base) throw Error("Armazenamento persistente indisponível.");
+    const dir = downloadedMediaDirectory(base, scope.databaseId, recordId);
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
+    assertCurrentSession(scope);
+    const name = typeof value.name === "string" ? value.name : "";
+    const extension = name.endsWith(".png") ? "png" : "jpg";
+    const target = dir + (typeof value.id === "string" ? value.id : createId("media")) + "." + extension;
+    const response = await FileSystem.downloadAsync(
+      API.replace(/\/api$/, "") + value.uri,
+      target,
+      { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders() } },
+    );
+    if (response.status !== 200) {
+      throw Error("Não foi possível baixar todas as imagens. Tente novamente.");
+    }
+    assertCurrentSession(scope);
+    return { ...value, uri: target };
+  }
+
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    result[key] = await localizeMedia(item, recordId, scope);
+  }
+  return result;
+}

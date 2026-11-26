@@ -1,0 +1,15 @@
+{
+  "build": {
+    "preview": {
+      "extends": "production"
+    },
+    "production": {
+      "distribution": "internal",
+      "environment": "production",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://admin.brlift.com.br/api"
+      },
+      "android": { "buildType": "apk" }
+    }
+  }
+}

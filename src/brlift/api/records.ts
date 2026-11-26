@@ -1,0 +1,386 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import { catalogKinds, localDate, type CatalogKind, type Entry, type Report } from "@/contracts/domain";
+import type { Inspection } from "@/features/inspections/domain/types";
+import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
+import { createId } from "@/shared/utils/id";
+import { useOperations, type LocalCatalog, type SessionUser } from "../state";
+import { workspaceKey } from "../workspace";
+import { syncCatalog } from "./catalogSync";
+import { ApiError, isRecordVersionConflict, request } from "./client";
+import { localizeMedia, publishPayload } from "./media";
+import { canSeeServerRecord, ownTechnicianId, serverRecordAccess } from "../mobileVisibility";
+import { currentInspectionIdentity } from "../current-identity";
+import { assertCurrentSession, getSessionScope, type SessionScope } from "../session-scope";
+
+type PendingRecordMutation = {
+  entry: Entry<unknown>;
+  mutationId: string;
+  actorId?: string;
+  saveIntent?: SaveIntent;
+};
+
+export type SaveIntent = "save" | "draft" | "finalize";
+
+function preparedKeys(entry: Pick<Entry, "kind" | "id">, scope: SessionScope) {
+  if (!scope.actorId) throw Error("Entre novamente para sincronizar o registro.");
+  const legacy = workspaceKey(`pending:${entry.kind}:${entry.id}`);
+  return { key: legacy + ":actor:" + scope.actorId, legacy };
+}
+
+async function ownedLegacyAttempt(key: string, scope: SessionScope) {
+  const raw = await AsyncStorage.getItem(key);
+  if (!raw) return null;
+  // Old prepared mutations are replayable only by their recorded actor.
+  try {
+    const saved = JSON.parse(raw) as PendingRecordMutation;
+    return saved.actorId && saved.actorId === scope.actorId ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function inspectionEntry(id: string): Entry<Inspection> {
+  const inspection = useInspectionStore
+    .getState()
+    .inspections.find((candidate) => candidate.id === id);
+  if (!inspection) throw Error("Inspeção não encontrada.");
+  const metadata = useOperations.getState().inspectionMeta[id] || {};
+  return {
+    id,
+    kind: "inspections",
+    number: inspection.documentFields["000"] || "",
+    clientId: metadata.clientId || null,
+    technicianId: metadata.technicianId || null,
+    equipmentId: metadata.equipmentId || null,
+    vehicleId: metadata.vehicleId || null,
+    date: metadata.date || localDate(new Date(inspection.createdAt)),
+    status: inspection.finalizedAt ? "finalized" : "draft",
+    payload: currentInspectionIdentity(inspection, metadata, useOperations.getState().catalog),
+    version: metadata.version || 0,
+    createdAt: inspection.createdAt,
+    updatedAt: inspection.updatedAt,
+  };
+}
+
+let publishing = false;
+function confirmedSignatures<T extends object>(local: T, remote: unknown): T {
+  const next = { ...local } as Record<string, unknown>;
+  const values = remote as Record<string, unknown>;
+  for (const role of ["technicianSignature", "clientSignature"] as const) {
+    const original = next[role] as Record<string, unknown> | undefined;
+    const confirmed = values?.[role] as Record<string, unknown> | undefined;
+    if (original?.uri && confirmed?.captureId)
+      next[role] = { ...original, ...confirmed, uri: original.uri };
+  }
+  return next as T;
+}
+export class RejectedRecordVersion extends ApiError {
+  constructor(error: ApiError, readonly submittedAt: string, readonly submittedIntent?: SaveIntent) {
+    super(error.message, error.status, error.code);
+  }
+}
+
+export async function publishWithAcknowledgment(entry: Entry<unknown>, retainAttempt = false, saveIntent?: SaveIntent) {
+  if (publishing) throw Error("Aguarde o envio atual terminar.");
+  const scope = getSessionScope();
+  const { key, legacy } = preparedKeys(entry, scope);
+  const actor = useOperations.getState().user;
+  const checkSession = () => assertCurrentSession(scope);
+  publishing = true;
+  try {
+    await syncCatalog();
+    checkSession();
+    const ownAttempt = await AsyncStorage.getItem(key);
+    const previous = ownAttempt ? null : await ownedLegacyAttempt(legacy, scope);
+    const existing = ownAttempt || previous;
+    const queueKey = previous ? legacy : key;
+    const snapshot: PendingRecordMutation = existing
+      ? JSON.parse(existing)
+      : {
+          entry: JSON.parse(JSON.stringify(entry)),
+          mutationId: createId("mutation"),
+          actorId: scope.actorId,
+          saveIntent,
+        };
+    if (snapshot.actorId && snapshot.actorId !== actor?.id)
+      throw new ApiError("Há uma versão local de outra conta.", 403);
+    if (!existing) {
+      snapshot.entry.payload = await publishPayload(snapshot.entry.payload, { kind: entry.kind, recordId: entry.id, requireCapture: (snapshot.entry.payload as { formRevision?: number }).formRevision === 2, checkSession });
+      checkSession();
+      await AsyncStorage.setItem(queueKey, JSON.stringify(snapshot));
+    }
+
+    checkSession();
+    const result = await request<{ item: Entry<unknown> }>(
+      `/${entry.kind}/${entry.id}`,
+      { ...snapshot.entry, baseVersion: snapshot.entry.version, mutationId: snapshot.mutationId, saveIntent: snapshot.saveIntent },
+      "PUT",
+    ).catch(async (error) => {
+      if (error instanceof ApiError && ([400, 422].includes(error.status || 0) ||
+        (error.status === 409 && !isRecordVersionConflict(error) && /já cadastrado/i.test(error.message)))) {
+        await AsyncStorage.removeItem(queueKey);
+        throw new RejectedRecordVersion(error, snapshot.entry.updatedAt, snapshot.saveIntent);
+      }
+      throw error;
+    });
+    checkSession();
+    const ownId = ownTechnicianId(useOperations.getState().catalog, actor);
+    const access = serverRecordAccess(result.item);
+    const revoked = actor?.role === "technician" && !canSeeServerRecord(result.item, actor, ownId);
+    if (entry.kind === "reports") {
+      const latest = useOperations
+        .getState()
+        .reports.find((report) => report.id === entry.id);
+      if (latest && latest.version <= result.item.version) {
+        const sameRevision = latest.updatedAt === snapshot.entry.updatedAt;
+        useOperations.getState().putReport({
+          ...latest,
+          status: sameRevision ? result.item.status : latest.status,
+          payload: sameRevision ? confirmedSignatures(latest.payload, result.item.payload) : latest.payload,
+          version: result.item.version,
+          syncedAt: snapshot.entry.updatedAt,
+          accessRevoked: revoked,
+          ...access,
+        });
+      }
+    } else if ((useOperations.getState().inspectionMeta[entry.id]?.version || 0) <= result.item.version) {
+      const latest = useInspectionStore.getState().inspections.find((item) => item.id === entry.id);
+      if (latest && latest.updatedAt === snapshot.entry.updatedAt) {
+        const savedPayload = result.item.payload as Inspection;
+        useInspectionStore.getState().replaceInspection({
+          ...confirmedSignatures(latest, savedPayload),
+          finalizedAt: result.item.status === "finalized"
+            ? savedPayload.finalizedAt || latest.finalizedAt || result.item.updatedAt
+            : undefined,
+        });
+      }
+      useOperations.getState().meta(entry.id, {
+        version: result.item.version,
+        syncedAt: snapshot.entry.updatedAt,
+        accessRevoked: revoked,
+        ...access,
+      });
+    }
+    const acknowledge = async () => {
+      const current = await AsyncStorage.getItem(queueKey);
+      if (current && (JSON.parse(current) as PendingRecordMutation).mutationId === snapshot.mutationId)
+        await AsyncStorage.removeItem(queueKey);
+    };
+    if (!retainAttempt) await acknowledge();
+    return { item: result.item, savedAt: snapshot.entry.updatedAt, savedIntent: snapshot.saveIntent, acknowledge };
+  } finally {
+    publishing = false;
+  }
+}
+
+export async function publish(entry: Entry<unknown>) {
+  return (await publishWithAcknowledgment(entry)).item;
+}
+
+export async function clearRejectedAttempt(entry: Entry<unknown>) {
+  await AsyncStorage.removeItem(
+    workspaceKey(`pending:${entry.kind}:${entry.id}`),
+  );
+}
+
+export async function resolveRecordConflict(
+  entry: Entry<unknown>,
+  remote: Entry<unknown>,
+  choice: "server" | "local",
+) {
+  if (remote.id !== entry.id || remote.kind !== entry.kind) {
+    throw Error("Registro de conflito inválido.");
+  }
+  await AsyncStorage.setItem(
+    `brlift-conflict-backup:${entry.id}:${Date.now()}`,
+    JSON.stringify({ local: entry, remote }),
+  );
+
+  if (choice === "local") {
+    if (entry.kind === "reports") {
+      const latest = useOperations
+        .getState()
+        .reports.find((report) => report.id === entry.id);
+      if (latest) {
+        useOperations.getState().putReport({
+          ...latest,
+          version: remote.version,
+          syncedAt: undefined,
+        });
+      }
+    } else {
+      useOperations.getState().meta(entry.id, {
+        version: remote.version,
+        syncedAt: undefined,
+      });
+    }
+  } else {
+    const payload = await localizeMedia(remote.payload, remote.id);
+    if (remote.kind === "reports") {
+      useOperations.getState().putReport({
+        ...remote,
+        payload: payload as Report,
+        syncedAt: remote.updatedAt,
+      });
+    } else {
+      const remoteInspection = payload as Inspection & {
+        signature?: { uri?: string };
+      };
+      const inspection: Inspection = {
+        ...remoteInspection,
+        id: remote.id,
+        createdAt: remote.createdAt,
+        updatedAt: remote.updatedAt,
+        finalizedAt:
+          remote.status === "finalized" ? remote.updatedAt : undefined,
+      };
+      if (remoteInspection.signature?.uri) {
+        inspection.signatureUri = remoteInspection.signature.uri;
+      }
+      useInspectionStore.getState().replaceInspection(inspection);
+      useOperations.getState().meta(entry.id, {
+        ...remote,
+        payload: undefined,
+        syncedAt: remote.updatedAt,
+      });
+    }
+  }
+  await clearRejectedAttempt(entry);
+}
+
+export async function refreshCatalogKind(kind: CatalogKind, scope = getSessionScope()) {
+  assertCurrentSession(scope);
+  const { items } = await request<{ items: LocalCatalog[] }>(
+    `/catalog/${kind}`,
+  );
+  assertCurrentSession(scope);
+  for (const item of items) {
+    const pending = useOperations.getState().catalog.find((current) => current.id === item.id);
+    if (!pending?.pending) {
+      useOperations.getState().putCatalog({ ...item, permissionUserId: scope.actorId });
+    } else useOperations.getState().putCatalog({ ...pending, permissions: item.permissions, permissionUserId: scope.actorId });
+  }
+  for (const old of useOperations
+    .getState()
+    .catalog.filter(
+      (item) =>
+        item.kind === kind &&
+        !item.pending &&
+        !items.some((remote) => remote.id === item.id),
+    )) {
+    useOperations.getState().putCatalog({ ...old, active: false });
+  }
+}
+
+export async function refresh() {
+  const scope = getSessionScope();
+  const session = await request<{ user?: SessionUser; databaseId?: string; contractVersion?: number }>("/auth/me");
+  if (session.databaseId && session.databaseId !== useOperations.getState().databaseId)
+    throw Error("O banco mudou. Entre novamente para revisar o espaço local, sem apagar seus dados.");
+  if (session.user) {
+    if (session.user.id !== scope.actorId)
+      throw Error("A sessão mudou. Entre novamente para atualizar os dados.");
+    useOperations.getState().setUser(session.user);
+  }
+  // Pending saves are sent separately; reads must not overwrite local edits.
+  for (const kind of catalogKinds) await refreshCatalogKind(kind, scope);
+
+  let skipped = 0;
+  for (const kind of ["reports", "inspections"] as const) {
+    assertCurrentSession(scope);
+    const before = useOperations.getState();
+    const observedVersions = kind === "reports"
+      ? new Map(before.reports.map((entry) => [entry.id, entry.version]))
+      : new Map(Object.entries(before.inspectionMeta).map(([id, meta]) => [id, meta.version]));
+    const { items } = await request<{ items: Entry<unknown>[] }>(`/${kind}`);
+    // A successful unfiltered list is authoritative for access. Preserve local
+    // edits/files, but do not keep showing records removed from this user's team.
+    const allowed = new Set(items.map((item) => item.id));
+    if (kind === "reports") {
+      for (const report of useOperations.getState().reports) {
+        if (report.version > 0 && observedVersions.get(report.id) === report.version && !allowed.has(report.id) && !report.accessRevoked)
+          useOperations.getState().putReport({ ...report, accessRevoked: true });
+      }
+    } else {
+      for (const [id, meta] of Object.entries(useOperations.getState().inspectionMeta)) {
+        if ((meta.version || 0) > 0 && observedVersions.get(id) === meta.version && !allowed.has(id) && !meta.accessRevoked)
+          useOperations.getState().meta(id, { accessRevoked: true });
+      }
+    }
+    for (const item of items) {
+      const operations = useOperations.getState();
+      const localReport =
+        kind === "reports"
+          ? operations.reports.find((report) => report.id === item.id)
+          : undefined;
+      const localInspection =
+        kind === "inspections"
+          ? useInspectionStore
+              .getState()
+              .inspections.find((inspection) => inspection.id === item.id)
+          : undefined;
+      const local = localReport || localInspection;
+      if ((localReport?.version || operations.inspectionMeta[item.id]?.version || 0) > item.version) continue;
+      // Membership comes from the server, not from a team edited offline.
+      const access = { ...serverRecordAccess(item), accessRevoked: false };
+      if (localReport) operations.putReport({ ...localReport, ...access });
+      else if (localInspection) operations.meta(item.id, access);
+      const syncedAt =
+        kind === "reports"
+          ? localReport?.syncedAt
+          : operations.inspectionMeta[item.id]?.syncedAt;
+      if (local && local.updatedAt !== syncedAt) {
+        skipped++;
+        continue;
+      }
+      // A repaired identity/CPF may change without a record version bump.
+      // Refresh clean copies from the authoritative DTO even at the same version.
+
+      const payload = await localizeMedia(item.payload, item.id, scope);
+      assertCurrentSession(scope);
+      const latest = useOperations.getState();
+      if (kind === "reports") {
+        const now = latest.reports.find((report) => report.id === item.id);
+        if (now && (now.updatedAt !== now.syncedAt || now.version > item.version)) continue;
+      } else {
+        const now = useInspectionStore.getState().inspections.find((inspection) => inspection.id === item.id);
+        const meta = latest.inspectionMeta[item.id];
+        if (now && (now.updatedAt !== meta?.syncedAt || (meta?.version || 0) > item.version)) continue;
+      }
+      if (kind === "reports") {
+        operations.putReport({
+          ...item,
+          payload: payload as Report,
+          syncedAt: item.updatedAt,
+          ...access,
+        });
+      } else {
+        const remoteInspection = payload as Inspection & {
+          signature?: { uri?: string };
+        };
+        const inspection: Inspection = {
+          ...remoteInspection,
+          id: item.id,
+          documentFields: { ...remoteInspection.documentFields, "000": item.number },
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+          finalizedAt:
+            item.status === "finalized" ? remoteInspection.finalizedAt || item.updatedAt : undefined,
+        };
+        if (remoteInspection.signature?.uri && remoteInspection.clientSignature !== null) {
+          inspection.signatureUri = remoteInspection.signature.uri;
+        }
+        useInspectionStore.getState().replaceInspection(inspection);
+        operations.meta(item.id, {
+          ...item,
+          payload: undefined,
+          syncedAt: item.updatedAt,
+          ...access,
+        });
+      }
+    }
+  }
+
+  return skipped;
+}
