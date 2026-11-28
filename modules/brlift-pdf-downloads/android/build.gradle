@@ -3,9 +3,12 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
+group = 'expo.modules.brliftpdfdownloads'
+version = '1.0.0'
+
 android {
   namespace "expo.modules.brliftpdfdownloads"
   defaultConfig {
-    versionName "1.0.0"
+    versionName project.version.toString()
   }
 }

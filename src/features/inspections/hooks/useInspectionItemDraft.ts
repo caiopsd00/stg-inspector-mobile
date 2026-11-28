@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
 
 import type { InspectionItem } from "../domain/types";
 import { getItemById, getSectionById } from "../services/progressService";

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useFocusEffect } from "@react-navigation/native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { alert } from "@/shared/components/app-dialog";
 import { BackHandler, Text } from "react-native";
 import type { Kind } from "@/contracts/domain";

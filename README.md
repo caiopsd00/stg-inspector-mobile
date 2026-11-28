@@ -31,7 +31,8 @@ conferência no aparelho junto de câmera, galeria e persistência offline.
 
 ## Desenvolvimento
 
-Requisitos: Node 22.12+ (ou 24), npm, API disponível e Android físico ou emulador.
+Requisitos: Expo SDK 58, Node 22.13+ na linha 22, 24.3+ na linha 24 ou 26+,
+npm, API disponível e Android físico ou emulador.
 Instale Android Studio/SDK para build nativo local.
 
     npm ci
@@ -60,7 +61,7 @@ Na pasta do mobile, execute:
 
     npm start -- --tunnel
 
-Abra o novo QR Code no Expo Go compatível com SDK 54. Mantenha os dois terminais
+Abra o novo QR Code no Expo Go compatível com SDK 58. Mantenha os dois terminais
 abertos. Em rede local acessível, `npm start` também funciona sem o túnel.
 Depois de mudar `metro.config.js`, encerre e reinicie o Expo; apenas recarregar
 o celular não carrega a nova ponte.
@@ -78,9 +79,8 @@ para a produção. Se a API local usar outra porta, configure
 `BRLIFT_LOCAL_API_PORT` no ambiente do terminal que inicia o Expo.
 Variáveis EXPO_PUBLIC_* são públicas; nunca coloque senhas ou segredos nelas.
 
-Use development build/Expo Go compatível com SDK 54; o Expo Go atual pode
-não aceitar SDK antigo. Não atualizar Expo à força sem testar câmera,
-assinatura, armazenamento e bibliotecas nativas.
+Use development build ou Expo Go compatível com SDK 58. Valide câmera,
+assinatura, armazenamento e o módulo de download de PDF também no APK.
 
 ## Primeiro uso e offline
 
@@ -255,12 +255,9 @@ de atualização precisa manter o mesmo applicationId e a mesma chave de assinat
 
 ### Dependências e segurança
 
-Os overrides corrigem dependências transitivas sem migrar o SDK 54.
-`image-size` 2 recebe bytes, enquanto o Metro 0.83.3 também passava caminhos:
-`patches/metro+0.83.3.patch` adapta essa chamada. `npm ci` aplica o patch e falha
-se ele deixar de ser compatível. O teste `tests/assets.test.ts` carrega um PNG
-real pelo Metro para prevenir regressão. Ao atualizar Expo/Metro, reavalie a
-necessidade do patch em vez de removê-lo ou ignorar erros de instalação.
+Os overrides limitam versões de dependências transitivas. O Metro do SDK 58 lê
+as dimensões das imagens sem o patch usado no SDK 54. O teste
+`tests/assets.test.ts` carrega um PNG real pelo Metro do Expo para prevenir regressão.
 
 O login/token usa SecureStore, não `.env`. Os valores `EXPO_PUBLIC_*` são públicos.
 Arquivos `.env` reais, chaves de assinatura e credenciais de serviço não devem

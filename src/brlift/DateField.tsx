@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { useAppTheme } from "@/shared/theme/theme";
 import { dateISO, dateParts, type DateParts } from "./date-utils";
 import { ErrorText, useFieldError, useFormValidation } from "./FormValidation";
@@ -32,7 +32,7 @@ export function DateField({
           "T12:00:00",
       ),
   );
-  const inputs = useRef<(TextInput | null)[]>([]),
+  const inputs = useRef<(TextInputInstance | null)[]>([]),
     echo = useRef(value);
   useEffect(() => {
     if (value !== echo.current) {

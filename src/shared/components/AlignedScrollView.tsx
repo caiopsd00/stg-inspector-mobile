@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Keyboard, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Keyboard, ScrollView, View, type ScrollViewInstance, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
 import { scrollAlignment, shouldReplaceScrollTarget } from './scroll-alignment';
 
-type Target = { ref: RefObject<View | null>; priority: number };
+type Target = { ref: RefObject<ViewInstance | null>; priority: number };
 type Alignment = {
   request: (target: Target) => void;
-  release: (ref: RefObject<View | null>) => void;
+  release: (ref: Target['ref']) => void;
   cancel: (resetSpace?: boolean) => void;
   registerDisclosure: (ref: Target['ref'], close: () => void) => () => void;
 };
@@ -18,7 +18,7 @@ export function ScrollAlignmentBoundary({ children }: { children: ReactNode }) {
 
 export function useFormScrollTarget(priority = 1000) {
   const alignment = useFormScrollAlignment();
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const align = useCallback(() => alignment?.request({ ref, priority }), [alignment, priority]);
   const release = useCallback(() => alignment?.release(ref), [alignment]);
   const registerDisclosure = useCallback((close: () => void) => alignment?.registerDisclosure(ref, close), [alignment]);
@@ -27,11 +27,11 @@ export function useFormScrollTarget(priority = 1000) {
 }
 
 export function AlignedScrollView({ children, style, contentStyle, scrollViewRef, keyboardAware = false, adjustKeyboardInsets = false, alignmentReady = true }: {
-  children: ReactNode; style?: StyleProp<ViewStyle>; contentStyle?: StyleProp<ViewStyle>; scrollViewRef?: RefObject<ScrollView | null>; keyboardAware?: boolean; adjustKeyboardInsets?: boolean; alignmentReady?: boolean;
+  children: ReactNode; style?: StyleProp<ViewStyle>; contentStyle?: StyleProp<ViewStyle>; scrollViewRef?: RefObject<ScrollViewInstance | null>; keyboardAware?: boolean; adjustKeyboardInsets?: boolean; alignmentReady?: boolean;
 }) {
-  const internalRef = useRef<ScrollView>(null);
+  const internalRef = useRef<ScrollViewInstance>(null);
   const scroll = scrollViewRef || internalRef;
-  const body = useRef<View>(null);
+  const body = useRef<ViewInstance>(null);
   const viewportHeight = useRef(0);
   const bodyHeight = useRef(0);
   const padding = useRef(0);
@@ -93,7 +93,7 @@ export function AlignedScrollView({ children, style, contentStyle, scrollViewRef
     schedule();
   }, [schedule]);
 
-  const release = useCallback((ref: RefObject<View | null>) => {
+  const release = useCallback((ref: Target['ref']) => {
     if (current.current?.ref === ref) current.current = null;
     if (pending.current?.ref === ref) { pending.current = null; generation.current++; }
   }, []);

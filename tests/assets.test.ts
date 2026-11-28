@@ -4,10 +4,10 @@ import { expect, test } from "vitest";
 import fs from "node:fs/promises";
 
 const require = createRequire(import.meta.url);
-test("Metro carrega PNG por caminho com image-size seguro", async () => {
-  const { getAssetData } = require("metro/private/Assets");
+test("Metro do Expo carrega PNG por caminho", async () => {
+  const { getAssetData } = require("@expo/metro/metro/Assets");
   const asset = await getAssetData(
-    path.resolve("node_modules/expo-router/assets/file.png"),
+    path.resolve("assets/brand/app-icon.png"),
     ".",
     [],
     "android",

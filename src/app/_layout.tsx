@@ -4,7 +4,7 @@ import {
   DarkTheme,
   DefaultTheme,
   ThemeProvider,
-} from "@react-navigation/native";
+} from "expo-router/react-navigation";
 import { Stack, router, usePathname } from "expo-router";
 import { useOperations } from "@/brlift/state";
 import { StatusBar } from "expo-status-bar";

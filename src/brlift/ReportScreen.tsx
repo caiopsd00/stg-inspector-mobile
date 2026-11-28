@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Text, View, type ScrollViewInstance } from "react-native";
 import { alert } from "@/shared/components/app-dialog";
 
 import {
@@ -42,7 +42,7 @@ export function ReportScreen() {
   const theme = useAppTheme();
   const [attempted, setAttempted] = useState(false);
   const [activePath, setActivePath] = useState<string[]>([]);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   if (!entry || !canSeeReport(entry, user, ownTechnicianId(catalog, user))) {
     return (

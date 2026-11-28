@@ -1,11 +1,11 @@
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import { PropsWithChildren, ReactNode, RefObject, useCallback, useRef } from 'react';
 import {
   Animated,
   Easing,
   KeyboardAvoidingView,
   Platform,
-  ScrollView,
+  type ScrollViewInstance,
   StyleProp,
   StyleSheet,
   ViewStyle,
@@ -19,7 +19,7 @@ type ScreenProps = PropsWithChildren<{
   contentStyle?: StyleProp<ViewStyle>;
   keyboardAware?: boolean;
   scroll?: boolean;
-  scrollViewRef?: RefObject<ScrollView | null>;
+  scrollViewRef?: RefObject<ScrollViewInstance | null>;
   transition?: boolean;
   footer?: ReactNode;
 }>;

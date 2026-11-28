@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { useAppTheme } from "@/shared/theme/theme";
 import { ErrorText, useFieldError, useFormValidation } from "./FormValidation";
 import { useFormScrollTarget } from "@/shared/components/AlignedScrollView";
@@ -15,7 +15,7 @@ export function TimeField({ label, value, onChange, errorKey }: {
   const error = useFieldError(errorKey);
   const { onFieldFinished } = useFormValidation();
   const [open, setOpen] = useState(false);
-  const minuteRef = useRef<TextInput>(null);
+  const minuteRef = useRef<TextInputInstance>(null);
   const [hour = "", minute = ""] = value.split(":");
   const setTime = (nextHour: string, nextMinute: string) => onChange(`${nextHour}:${nextMinute}`);
   const pick = (part: "hour" | "minute", next: string) => {
