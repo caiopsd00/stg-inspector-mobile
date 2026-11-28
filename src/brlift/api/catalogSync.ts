@@ -6,6 +6,7 @@ import { useOperations, type LocalCatalog } from "../state";
 import { workspaceKey } from "../workspace";
 import { ApiError, request } from "./client";
 import { assertCurrentSession, getSessionScope } from "../session-scope";
+import { mobileUpdateBlocks } from "../mobile-update-state";
 
 type CatalogMutationSnapshot = {
   entry: LocalCatalog;
@@ -15,6 +16,7 @@ type CatalogMutationSnapshot = {
 let catalogSync: Promise<void> | null = null;
 
 export async function syncCatalog() {
+  if (mobileUpdateBlocks("registrations")) return;
   if (catalogSync) return catalogSync;
   catalogSync = performCatalogSync();
   try {

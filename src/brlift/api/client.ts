@@ -4,6 +4,7 @@ import { useOperations } from "../state";
 import { databaseHeaders } from "../workspace";
 import { assertCurrentSession, getSessionScope, sessionIsCurrent } from "../session-scope";
 import { API, assertApiConfigured } from "./environment";
+import { androidUpdateHeaders, mobileUpdateBlocks, requestMobileUpdateCheck } from "../mobile-update-state";
 export { API } from "./environment";
 
 export const SESSION_TOKEN_KEY = "brlift_session";
@@ -45,6 +46,7 @@ export async function request<T = unknown>(
   method = body === undefined ? "GET" : "POST",
 ): Promise<T> {
   assertApiConfigured();
+  if (mobileUpdateBlocks()) throw new ApiError("Atualize o BR LIFT para continuar.", 426, "MOBILE_UPDATE_REQUIRED");
   const scope = getSessionScope();
   const headers = databaseHeaders();
   const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
@@ -59,6 +61,7 @@ export async function request<T = unknown>(
       headers: {
         "Content-Type": "application/json",
         ...headers,
+        ...androidUpdateHeaders(),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -71,6 +74,7 @@ export async function request<T = unknown>(
 
     if (!response.ok) {
       const errorBody = asApiErrorBody(value);
+      if (response.status === 426 && errorBody.code === "MOBILE_UPDATE_REQUIRED") requestMobileUpdateCheck();
       const wrongProfilePassword = url === "/profile" && method === "PUT" &&
         response.status === 401 && errorBody.error === "Senha atual incorreta.";
       if ([401, 428].includes(response.status) && url !== "/auth/login" && !wrongProfilePassword) {

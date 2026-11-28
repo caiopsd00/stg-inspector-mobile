@@ -16,6 +16,7 @@ import { AppState, View } from "react-native";
 import { AppColorSchemeContext, appThemes, useAppColorScheme } from "@/shared/theme/theme";
 import { Brand } from "@/shared/components/Brand";
 import { AppDialogHost } from "@/shared/components/AppDialogHost";
+import { MobileUpdateGate } from "@/brlift/MobileUpdateGate";
 import { enableRecordSync, requestPendingSync } from "@/brlift/recordSync";
 import { saveRecordWhenLeaving, type SessionLocation } from "@/brlift/recordExitSave";
 import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
@@ -130,6 +131,7 @@ export default function RootLayout() {
         />
       </Stack>
       <AppDialogHost />
+      <MobileUpdateGate />
     </ThemeProvider>
     </AppColorSchemeContext.Provider>
   );

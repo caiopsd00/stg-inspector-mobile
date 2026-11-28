@@ -12,6 +12,7 @@ import { localizeMedia, publishPayload } from "./media";
 import { canSeeServerRecord, ownTechnicianId, serverRecordAccess } from "../mobileVisibility";
 import { currentInspectionIdentity } from "../current-identity";
 import { assertCurrentSession, getSessionScope, type SessionScope } from "../session-scope";
+import { mobileUpdateBlocks } from "../mobile-update-state";
 
 type PendingRecordMutation = {
   entry: Entry<unknown>;
@@ -81,6 +82,12 @@ export class RejectedRecordVersion extends ApiError {
   }
 }
 
+function refersToUnsentCatalog(value: unknown, ids: ReadonlySet<string>): boolean {
+  if (typeof value === "string") return ids.has(value);
+  return value !== null && typeof value === "object" &&
+    Object.values(value).some((item) => refersToUnsentCatalog(item, ids));
+}
+
 export async function publishWithAcknowledgment(entry: Entry<unknown>, retainAttempt = false, saveIntent?: SaveIntent) {
   if (publishing) throw Error("Aguarde o envio atual terminar.");
   const scope = getSessionScope();
@@ -103,6 +110,12 @@ export async function publishWithAcknowledgment(entry: Entry<unknown>, retainAtt
           actorId: scope.actorId,
           saveIntent,
         };
+    if (mobileUpdateBlocks("registrations")) {
+      const unsent = new Set(useOperations.getState().catalog
+        .filter((item) => item.pending && !item.version).map((item) => item.id));
+      if (unsent.size && refersToUnsentCatalog(snapshot.entry, unsent))
+        throw new ApiError("Este registro depende de um cadastro neste aparelho. Atualize para enviar.", 426, "MOBILE_UPDATE_REQUIRED");
+    }
     if (snapshot.actorId && snapshot.actorId !== actor?.id)
       throw new ApiError("Há uma versão local de outra conta.", 403);
     if (!existing) {

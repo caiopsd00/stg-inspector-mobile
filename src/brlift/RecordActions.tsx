@@ -12,6 +12,7 @@ import { hasRecordConflict, isServerRecordRevision, loadConflictReview, saveAndS
 import { assertCurrentSession, getSessionScope, sessionIsCurrent } from './session-scope';
 import { inspectionIssues } from './inspectionValidation';
 import { Icon, type IconName } from './home/controls';
+import { permitMobileFeature } from './mobile-update-state';
 
 type Action = 'save' | 'finish' | 'pdf';
 type Props = {
@@ -65,6 +66,7 @@ export function RecordActions({ kind, id, disabled, validate, finalize }: Props)
 
   async function run(action: Action) {
     if (pending.current || disabled) return;
+    if (action !== 'save' && !permitMobileFeature(action === 'pdf' ? 'pdf' : 'finalize')) return;
     pending.current = true;
     setActive(action);
     setNotice('');

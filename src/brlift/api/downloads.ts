@@ -9,6 +9,7 @@ import { useOperations } from "../state";
 import { documentFilename } from "../document-filename";
 import { assertApiConfigured } from "./environment";
 import { assertCurrentSession, getSessionScope, type SessionScope } from "../session-scope";
+import { androidUpdateHeaders, requestMobileUpdateCheck } from "../mobile-update-state";
 
 const pdfType = "application/pdf";
 type PreparedPdf = { uri: string; name: string; scope?: SessionScope };
@@ -30,10 +31,14 @@ export async function preparePdf(entry: Entry<unknown>): Promise<PreparedPdf> {
   const result = await FileSystem.downloadAsync(
     `${API}/${entry.kind}/${entry.id}/document/pdf`,
     uri,
-    { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders() } },
+    { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders(), ...androidUpdateHeaders() } },
   );
   assertCurrentSession(scope);
   if (result.status !== 200) {
+    if (result.status === 426) {
+      requestMobileUpdateCheck();
+      throw Error("Atualize o BR LIFT para gerar o PDF.");
+    }
     if (result.status === 422) {
       const message = await FileSystem.readAsStringAsync(result.uri).then((body) => {
         const error: unknown = JSON.parse(body)?.error;

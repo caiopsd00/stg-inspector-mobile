@@ -12,6 +12,7 @@ import { useInspectionStore } from "@/features/inspections/storage/useInspection
 import { useOperations } from "./state";
 import { login, logout, refresh, ApiError } from "./api";
 import { API_ENVIRONMENT_LABEL } from "./api/environment";
+import { permitMobileFeature } from "./mobile-update-state";
 import { Field, Title } from "./Fields";
 import { canSeeInspection, canSeeReport, ownTechnicianId as technicianIdForUser } from "./mobileVisibility";
 import { ProfileScreen } from "./ProfileScreen";
@@ -146,6 +147,7 @@ export function HomeScreen() {
     onTab={setTab} onRefresh={() => void updateFromServer()} onProfile={() => setProfileOpen(true)} onLogout={() => void task(logout)}
     onCatalog={() => {
       if (navigationPending.current || !canAdminister(useOperations.getState().user?.role)) return;
+      if (!permitMobileFeature("registrations")) return;
       navigationPending.current = true;
       router.push("/cadastros");
     }}

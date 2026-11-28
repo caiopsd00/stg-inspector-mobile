@@ -287,6 +287,19 @@ Instale no aparelho do cliente e execute a matriz de aceite da API:
 modo avião, fotos, assinatura, fechar/reabrir e envio interrompido.
 Build de bundle/testes automatizados não equivalem a homologação física.
 
+## Atualizações do APK
+
+O APK Android lê o `versionCode` nativo e consulta a política da API ao abrir,
+ao voltar ao app e periodicamente. Expo Go e web não são afetados. A primeira
+versão com esse suporte é a 1.1.0 (build 2); instale-a antes de exigir atualizações
+dos aparelhos. Em cada novo APK, aumente `android.versionCode` em `app.json` e
+mantenha o pacote Android e a chave de assinatura.
+
+O botão de atualização abre o link no navegador. O Android pede confirmação
+para instalar por cima; não desinstale nem limpe os dados. Rascunhos e filas
+continuam no aparelho. Sem conexão, o app usa a última política recebida; se
+nunca recebeu uma, continua disponível offline.
+
 ## Estrutura
 
 - src/brlift/: atendimento, login, gestão local, cadastros e sincronização.

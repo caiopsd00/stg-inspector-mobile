@@ -19,6 +19,7 @@ import { ApplicableField, Choice, Field, Title } from "./Fields";
 import { reviewCatalogConflict } from "./conflicts";
 import { equipmentFields } from "@/contracts/domain";
 import { catalogActions } from "./catalog-policy";
+import { permitMobileFeature } from "./mobile-update-state";
 export { equipmentFields } from "@/contracts/domain";
 const names = {
   clients: "Cliente",
@@ -65,7 +66,7 @@ export function CatalogField({
     selected = items.find((i) => i.id === value);
   const actions = catalogActions(kind, user, all, selected);
   function save() {
-    if (!edit) return;
+    if (!edit || !permitMobileFeature("registrations")) return;
     try {
       if (edit.version || all.some((c) => c.id === edit.id)) {
         if (!catalogActions(kind, user, all, all.find((c) => c.id === edit.id)).edit) throw Error("Você só pode editar o último cadastro que criou deste tipo.");
@@ -134,6 +135,7 @@ export function CatalogField({
           variant="secondary"
           disabled={kind === "equipment" && !clientId}
           onPress={() => {
+            if (!permitMobileFeature("registrations")) return;
             setModalReady(false);
             setEdit({
               id: createId(kind),
@@ -152,7 +154,7 @@ export function CatalogField({
         <AppButton
           variant="ghost"
           disabled={!actions.edit}
-          onPress={() => { setModalReady(false); setEdit(selected!); }}
+          onPress={() => { if (!permitMobileFeature("registrations")) return; setModalReady(false); setEdit(selected!); }}
         >
           Editar
         </AppButton>
@@ -161,11 +163,12 @@ export function CatalogField({
           variant="ghost"
           disabled={!selected}
           onPress={() =>
-            alert("Excluir cadastro", "O histórico será preservado.", [
+            permitMobileFeature("registrations") && alert("Excluir cadastro", "O histórico será preservado.", [
               { text: "Cancelar" },
               {
                 text: "Excluir",
                 onPress: () => {
+                  if (!permitMobileFeature("registrations")) return;
                   put({
                     ...selected!,
                     active: false,

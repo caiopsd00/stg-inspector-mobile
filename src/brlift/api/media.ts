@@ -9,6 +9,7 @@ import { API, ApiError, request, SESSION_TOKEN_KEY } from "./client";
 import type { Kind } from "@/contracts/domain";
 import { assertApiConfigured } from "./environment";
 import { assertCurrentSession, getSessionScope, type SessionScope } from "../session-scope";
+import { androidUpdateHeaders, requestMobileUpdateCheck } from "../mobile-update-state";
 type PublishContext = { kind: Kind; recordId: string; requireCapture?: boolean; signerRole?: "technician" | "client"; checkSession?: () => void };
 
 type MediaValue = Record<string, unknown> & { uri: string; name?: string };
@@ -108,9 +109,10 @@ export async function localizeMedia(value: unknown, recordId: string, scope: Ses
     const response = await FileSystem.downloadAsync(
       API.replace(/\/api$/, "") + value.uri,
       target,
-      { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders() } },
+      { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders(), ...androidUpdateHeaders() } },
     );
     if (response.status !== 200) {
+      if (response.status === 426) requestMobileUpdateCheck();
       throw Error("Não foi possível baixar todas as imagens. Tente novamente.");
     }
     assertCurrentSession(scope);

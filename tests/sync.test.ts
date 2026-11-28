@@ -40,6 +40,7 @@ import { authorizedLocalRecord, saveLocalRecord } from "../src/brlift/localRecor
 import { acceptDatabase, workspaceKey } from "../src/brlift/workspace";
 import { login } from "../src/brlift/api";
 import { onApiSuccess } from "../src/brlift/api/client";
+import { configureMobileUpdates, setMobileUpdatePolicy } from "../src/brlift/mobile-update-state";
 import { enableRecordSync, flushSavedRecords, isServerRecordRevision, loadConflictReview, requestPendingSync, saveAndSendRecord } from "../src/brlift/recordSync";
 import { exitSaveKey, saveRecordWhenLeaving, useExitSaves } from "../src/brlift/recordExitSave";
 import { useInspectionStore } from "../src/features/inspections/storage/useInspectionStore";
@@ -168,6 +169,41 @@ describe("persistência e sincronização do código mobile real", () => {
     expect(resumed.map(([, init]) => init.body)).toEqual(previous);
     expect(useOperations.getState().reports.every((item) => item.syncedAt === item.updatedAt)).toBe(true);
     expect([...mock.storage.keys()].some((key) => key.includes(":saves:"))).toBe(false);
+  });
+
+  it("HTTP 426 mantém rascunho, sessão e a mesma mutação para sincronizar após atualizar", async () => {
+    const entry = record();
+    useOperations.getState().putReport(entry);
+    mock.fetch.mockImplementationOnce(() => response({ code: "MOBILE_UPDATE_REQUIRED", error: "Atualize" }, 426));
+    expect(await saveAndSendRecord(entry)).toEqual({ sent: false });
+    expect(useOperations.getState().user?.id).toBe("test");
+    const queue = [...mock.storage.keys()].find((key) => key.includes(":saves:"))!;
+    expect(JSON.parse(mock.storage.get(queue)!).blocked).toBeUndefined();
+    mock.fetch.mockImplementation(acceptSave);
+    await flushSavedRecords();
+    expect(mock.fetch.mock.calls[0][1].body).toEqual(mock.fetch.mock.calls[1][1].body);
+    expect(mock.storage.has(queue)).toBe(false);
+  });
+
+  it("bloquear cadastros não impede outros rascunhos de sincronizar", async () => {
+    const entry = record();
+    const dependent = { ...entry, id: "report-2", clientId: "client-local" };
+    useOperations.setState({ reports: [entry, dependent], catalog: [{
+      id: "client-local", kind: "clients", name: "Local", data: {}, pending: true,
+      identifier: null, clientId: null, active: true, version: 0,
+    }] });
+    configureMobileUpdates(2, async () => undefined);
+    setMobileUpdatePolicy({ latest: 3, features: { registrations: 3 }, version: "1.2.0", downloadUrl: "https://expo.dev/artifacts/eas/example.apk" });
+    try {
+      mock.fetch.mockImplementation(acceptSave);
+      expect(await saveAndSendRecord(dependent)).toEqual({ sent: false });
+      expect(await saveAndSendRecord(entry)).toEqual({ sent: true });
+      expect(mock.fetch).toHaveBeenCalledTimes(1);
+      expect(useOperations.getState().catalog[0].pending).toBe(true);
+    } finally {
+      configureMobileUpdates(null, async () => undefined);
+      setMobileUpdatePolicy(null);
+    }
   });
 
   it("reenvia automaticamente o rascunho antigo que ficou preso pela ordem do KM", async () => {

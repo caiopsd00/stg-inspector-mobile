@@ -13,6 +13,7 @@ import { Choice, Field } from "./Fields";
 import { getSessionScope, sessionIsCurrent, type SessionScope } from "./session-scope";
 import { useOperations } from "./state";
 import { changeManagedUserActive, listManagedUsers, saveManagedUser, userForm, userRoles, type ManagedUser, type UserForm } from "./user-admin";
+import { permitMobileFeature } from "./mobile-update-state";
 
 const panelActions = { flexDirection: "row", flexWrap: "wrap", gap: 10 } as const;
 const roleOptions = Object.entries(userRoles).map(([value, label]) => ({ value, label }));
@@ -37,7 +38,7 @@ function UserDirectory({ actorId }: { actorId: string }) {
   const pending = useRef(false);
 
   const run = useCallback(async (operation: (scope: SessionScope) => Promise<void>, scope = getSessionScope()) => {
-    if (pending.current || !sessionIsCurrent(scope)) return;
+    if (pending.current || !sessionIsCurrent(scope) || !permitMobileFeature("registrations")) return;
     pending.current = true;
     setBusy(true);
     setError("");
