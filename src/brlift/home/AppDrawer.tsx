@@ -33,7 +33,7 @@ export function AppDrawer({ visible, tab, user, counts, busy, onClose, onTab, on
           <IconButton icon="close" label="Fechar navegação" onPress={onClose} />
         </View>
         <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 16, paddingBottom: Math.max(insets.bottom, 16), gap: 8 }}>
-          {menuRow("Atendimentos", "documents-outline", () => { onTab("reports"); onClose(); }, tab === "reports", counts.reports)}
+          {menuRow("Relatório técnico", "documents-outline", () => { onTab("reports"); onClose(); }, tab === "reports", counts.reports)}
           {menuRow("Inspeções", "checkbox-outline", () => { onTab("inspections"); onClose(); }, tab === "inspections", counts.inspections)}
           {canAdminister(user.role) && menuRow("Cadastros", "people-outline", () => { onClose(); onCatalog(); })}
           <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 14 }} />

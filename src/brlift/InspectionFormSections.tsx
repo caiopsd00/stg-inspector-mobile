@@ -57,7 +57,7 @@ export function InspectionDocumentPhotos({ inspection, slot, label }: { inspecti
     } catch (error) { alert('Imagem indisponível', error instanceof Error ? error.message : 'Não foi possível salvar a imagem.'); }
     finally { setBusy(false); }
   }
-  return <View style={{ gap: 12 }}><Text style={{ color: theme.text, fontSize: 14, fontWeight: '700' }}>{label}</Text><ImageStrip images={inspection.documentImages[slot] || []} onRemove={(imageId) => useInspectionStore.getState().removeDocumentImage(inspection.id, slot, imageId)} /><AppButton variant="secondary" loading={busy} onPress={addImage}>Adicionar fotos</AppButton></View>;
+  return <View style={{ gap: 12 }}><Text style={{ color: theme.text, fontSize: 14, fontWeight: '700' }}>{label}</Text><ImageStrip title={label} images={inspection.documentImages[slot] || []} onRemove={(imageId) => useInspectionStore.getState().removeDocumentImage(inspection.id, slot, imageId)} /><AppButton variant="secondary" loading={busy} onPress={addImage}>Adicionar fotos</AppButton></View>;
 }
 
 export function InspectionFinalizationSection({ inspection }: { inspection: Inspection }) {

@@ -103,7 +103,7 @@ export default function RootLayout() {
         <Stack.Screen name="cadastros" options={{ title: "Cadastros" }} />
         <Stack.Screen
           name="reports/[id]"
-          options={{ title: "Atendimento técnico" }}
+          options={{ title: "Relatório técnico" }}
         />
         <Stack.Screen
           name="inspections/[inspectionId]/details/index"

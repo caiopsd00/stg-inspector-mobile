@@ -8,7 +8,7 @@ import { Brand } from "@/shared/components/Brand";
 import { FormPanel } from "@/shared/components/FormHeader";
 import { useAppTheme } from "@/shared/theme/theme";
 import { API, LOCAL_DEVELOPMENT } from "./api/environment";
-import { decideUpdate, isAndroidBuild, isUpdateDownload, parseUpdatePolicy } from "./mobile-update-policy";
+import { decideUpdatePrompt, isAndroidBuild, isUpdateDownload, parseUpdatePolicy } from "./mobile-update-policy";
 import { closeFeatureUpdate, configureMobileUpdates, mobileUpdateSnapshot, setMobileUpdatePolicy, subscribeMobileUpdates } from "./mobile-update-state";
 
 const nativeBuild = Number(Application.nativeBuildVersion);
@@ -48,11 +48,10 @@ export function MobileUpdateGate() {
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [retrying, setRetrying] = useState(false);
-  const decision = decideUpdate(policy, installed, requested);
+  const decision = decideUpdatePrompt(policy, installed, requested, dismissed);
   const required = decision === "required";
   const restricted = decision === "restricted";
-  const hasRestrictions = installed !== null && Object.values(policy?.features ?? {}).some((min) => min > installed);
-  const optional = decision === "suggested" && !hasRestrictions && policy?.latest !== dismissed;
+  const optional = decision === "suggested";
 
   useEffect(() => {
     if (installed === null) return;

@@ -4,11 +4,12 @@ import { createId } from '@/shared/utils/id';
 import { ApiError, isRecordVersionConflict, onApiSuccess, request } from './api/client';
 import { publishWithAcknowledgment, RejectedRecordVersion, type SaveIntent } from './api/records';
 import { syncCatalog } from './api/catalogSync';
+import { hasLocalInspectionPhoto } from './api/media';
 import { useOperations } from './state';
 import { assertCurrentSession, getSessionScope, type SessionScope } from './session-scope';
 import { canSeeServerRecord, ownTechnicianId } from './mobileVisibility';
 
-type Job = { id: string; entry: Entry<unknown>; saveIntent?: SaveIntent; blocked?: string };
+type Job = { id: string; entry: Entry<unknown>; saveIntent?: SaveIntent; blocked?: string; retriedLegacyPhotos?: boolean };
 const versionConflictNotice = 'Há uma versão mais recente. Sua cópia está guardada neste aparelho.';
 type RecordRef = Pick<Entry<unknown>, 'kind' | 'id'>;
 export function isServerRecordRevision(entry: Pick<Entry<unknown>, 'kind' | 'id' | 'version' | 'updatedAt'>) {
@@ -24,6 +25,9 @@ const legacyKmBlock = (job: Job) => job.saveIntent !== 'draft' &&
   job.entry.status === 'draft' &&
   (job.blocked === 'O KM não pode retroceder em relação à leitura anterior do cronograma.' ||
     job.blocked === 'Dados inválidos: confira os campos numéricos, datas e vínculos obrigatórios.');
+const legacyInspectionPhotoBlock = (job: Job) => job.entry.kind === 'inspections' &&
+  !job.retriedLegacyPhotos && job.blocked === 'Imagem não disponível para este usuário.' &&
+  hasLocalInspectionPhoto(job.entry.payload);
 const recordKey = (entry: RecordRef) => `${entry.kind}:${entry.id}`;
 const currentScope = () => {
   const { user, databaseId } = useOperations.getState();
@@ -81,7 +85,13 @@ async function deliver(scope: string, key: string, jobId: string): Promise<Deliv
   if (currentScope() !== scope) return { sent: false };
   const job = await changeStorage(async () => {
     const queued = await read(key);
-    if (!queued || queued.id !== jobId || currentScope() !== scope ||
+    if (!queued || queued.id !== jobId || currentScope() !== scope) return queued;
+    if (legacyInspectionPhotoBlock(queued)) {
+      const next: Job = { ...queued, blocked: undefined, retriedLegacyPhotos: true };
+      await AsyncStorage.setItem(key, JSON.stringify(next));
+      return next;
+    }
+    if (
         queued.entry.status !== 'draft' || queued.saveIntent === 'draft' || queued.saveIntent === 'finalize' ||
         (queued.blocked && !legacyKmBlock(queued))) return queued;
     const next: Job = { ...queued, saveIntent: 'draft', blocked: undefined };
@@ -182,7 +192,7 @@ export async function flushSavedRecords() {
     for (const key of keys) {
       if (currentScope() !== scope) return;
       const job = await read(key);
-      if (job && (!job.blocked || legacyKmBlock(job))) await sendQueued(scope, key, job.id);
+      if (job && (!job.blocked || legacyKmBlock(job) || legacyInspectionPhotoBlock(job))) await sendQueued(scope, key, job.id);
     }
     // Catalog edits have their own durable queue and don't depend on a record save.
     if (currentScope() === scope && useOperations.getState().catalog.some((entry) => entry.pending && !entry.syncError))

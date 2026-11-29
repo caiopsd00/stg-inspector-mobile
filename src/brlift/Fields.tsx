@@ -18,6 +18,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { useAppTheme } from "@/shared/theme/theme";
 import { AppButton } from "@/shared/components/AppButton";
 import { pickAndPersistInspectionImageAsync } from "@/features/inspections/services/imageService";
+import { PhotoViewer } from "@/shared/components/PhotoViewer";
 import { saveSignatureImageAsync } from "@/features/inspections/storage/inspectionStorage";
 import type { Media } from "@/contracts/domain";
 import * as ScreenOrientation from "expo-screen-orientation";
@@ -258,15 +259,18 @@ export function Photos({
   const latest = useRef({ items, onChange });
   latest.current = { items, onChange };
   const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
   return (
     <View style={{ gap: 12 }}>
       {items.map((p, i) => (
         <View key={p.id || p.uri}>
-          <Image
-            source={{ uri: p.uri }}
-            style={{ width: "100%", height: 180 }}
-            resizeMode="contain"
-          />
+          <Pressable accessibilityRole="button" accessibilityLabel={`Abrir foto ${i + 1}`} onPress={() => setSelected(i)}>
+            <Image
+              source={{ uri: p.uri }}
+              style={{ width: "100%", height: 180 }}
+              resizeMode="contain"
+            />
+          </Pressable>
           <AppButton
             variant="ghost"
             onPress={() => onChange(items.filter((_, j) => i !== j))}
@@ -275,6 +279,7 @@ export function Photos({
           </AppButton>
         </View>
       ))}
+      {selected !== null && selected < items.length && <PhotoViewer photos={items} start={selected} title="Fotos do serviço" onClose={() => setSelected(null)} />}
       <AppButton
         variant="secondary"
         loading={busy}

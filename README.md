@@ -300,6 +300,11 @@ para instalar por cima; não desinstale nem limpe os dados. Rascunhos e filas
 continuam no aparelho. Sem conexão, o app usa a última política recebida; se
 nunca recebeu uma, continua disponível offline.
 
+A partir do build 4 (1.2.1), uma versão abaixo de `latest` recebe a sugestão
+ao abrir mesmo se houver regras por função. Dispensar a sugestão não libera
+uma função bloqueada. O `minimum` geral continua tendo prioridade e o app
+ignora chaves de função desconhecidas sem perder as regras que reconhece.
+
 ## Estrutura
 
 - src/brlift/: atendimento, login, gestão local, cadastros e sincronização.

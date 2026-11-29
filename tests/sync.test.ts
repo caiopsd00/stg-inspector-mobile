@@ -989,6 +989,66 @@ describe("persistência e sincronização do código mobile real", () => {
     expect(useOperations.getState().reports[0].payload.technicianSignature?.captureId).toBe("capture");
     expect(mock.remove).not.toHaveBeenCalled();
   });
+  it("ao reconectar envia fotos locais da inspeção antes da versão e reaproveita fotos baixadas", async () => {
+    const id = useInspectionStore.getState().createInspection();
+    const store = useInspectionStore.getState();
+    const file = "file:///durable/inspections/foto-equipamento.jpg";
+    store.addDocumentImage(id, "013", { uri: file, name: "equipamento.jpg" });
+    const section = useInspectionStore.getState().inspections[0].sections[0];
+    store.addImageToItem(id, section.id, section.items[0].id, { uri: "file:///durable/inspections/checklist.jpg", name: "checklist.jpg" });
+    const draft = inspectionEntry(id);
+    const reference = "93d0e41a-321f-4ef9-be6f-fa31d7237ea9";
+    draft.payload.documentImages["014"] = [{
+      id: reference, uri: `file:///durable/brlift-downloads/test-db/${id}/${reference}.png`,
+      name: "ficha.png", createdAt: "t1",
+    }];
+    mock.fetch.mockRejectedValueOnce(Error("Offline"));
+    expect(await saveAndSendRecord(draft)).toEqual({ sent: false });
+    const remote = "e65a2366-61e9-4fd3-a329-c1bc1771363c";
+    mock.fetch.mockImplementation((url, init) => url.endsWith("/media")
+      ? response({ media: { id: remote, uri: "/api/media/" + remote } }, 201)
+      : acceptSave(url, init));
+    await flushSavedRecords();
+    expect(mock.fetch.mock.calls.map(([url]) => url.split("/").at(-1))).toEqual(["media", "media", "media", id]);
+    const submitted = JSON.parse(mock.fetch.mock.calls.at(-1)![1].body).payload;
+    expect(submitted.documentImages["013"][0].id).toBe(remote);
+    expect(submitted.documentImages["014"][0].uri).toBe("/api/media/" + reference);
+    expect(submitted.sections[0].items[0].images[0].uri).toBe("/api/media/" + remote);
+    expect(useInspectionStore.getState().inspections[0].documentImages["013"][0].uri).toBe(file);
+    expect(mock.remove).not.toHaveBeenCalled();
+  });
+
+  it("recupera a foto e o envio já rejeitado por ID local, sem ter que editar a inspeção", async () => {
+    const id = useInspectionStore.getState().createInspection();
+    const file = "file:///durable/inspections/antes-da-atualizacao.jpg";
+    useInspectionStore.getState().addDocumentImage(id, "013", { uri: file, name: "offline.jpg" });
+    const draft = inspectionEntry(id);
+    const local = draft.payload.documentImages["013"][0];
+    const oldQueue = `brlift-db:test-db:saves:test:inspections:${id}`;
+    const oldAttempt = `brlift-db:test-db:pending:inspections:${id}:actor:test`;
+    mock.storage.set(oldQueue, JSON.stringify({
+      id: "save-antigo", entry: draft, saveIntent: "draft",
+      blocked: "Imagem não disponível para este usuário.",
+    }));
+    mock.storage.set(oldAttempt, JSON.stringify({
+      actorId: "test", mutationId: "antiga", saveIntent: "draft",
+      entry: { ...draft, payload: { ...draft.payload, documentImages: {
+        "013": [{ ...local, uri: "/api/media/" + local.id }],
+      } } },
+    }));
+    const remote = "021ceb46-d5f2-4ed1-8457-e318f863f883";
+    mock.fetch.mockImplementation((url, init) => url.endsWith("/media")
+      ? response({ media: { id: remote, uri: "/api/media/" + remote } }, 201)
+      : acceptSave(url, init));
+    await flushSavedRecords();
+    expect(mock.fetch).toHaveBeenCalledTimes(2);
+    const sent = JSON.parse(mock.fetch.mock.calls[1][1].body);
+    expect(sent.mutationId).not.toBe("antiga");
+    expect(sent.payload.documentImages["013"][0].uri).toBe("/api/media/" + remote);
+    expect(mock.storage.has(oldQueue)).toBe(false);
+    expect(mock.storage.has(oldAttempt)).toBe(false);
+    expect(useInspectionStore.getState().inspections[0].documentImages["013"][0].uri).toBe(file);
+  });
   it("distingue a inspeção pronta para consultar o PDF de uma edição ainda não enviada", () => {
     const id = useInspectionStore.getState().createInspection();
     const inspection = useInspectionStore.getState().inspections[0];

@@ -26,11 +26,26 @@ function downloadedMediaDirectory(base: string, databaseId: string | null, recor
   return `${base}brlift-downloads/${databaseId}/${recordId}/`;
 }
 
-function isDownloadedSignature(value: MediaValue, context: PublishContext) {
+function isDownloadedMedia(value: MediaValue, context: PublishContext) {
   const base = FileSystem.documentDirectory;
   if (!base || typeof value.id !== "string") return false;
   const path = downloadedMediaDirectory(base, getSessionScope().databaseId, context.recordId) + value.id;
   return value.uri === path + ".png" || value.uri === path + ".jpg";
+}
+
+function someMedia(value: unknown, matches: (media: MediaValue) => boolean): boolean {
+  if (Array.isArray(value)) return value.some((child) => someMedia(child, matches));
+  if (!isRecord(value)) return false;
+  return isMediaValue(value) ? matches(value) : Object.values(value).some((child) => someMedia(child, matches));
+}
+
+export function hasLocalInspectionPhoto(payload: unknown) {
+  return someMedia(payload, ({ id, uri }) => typeof id === "string" && id.startsWith("image-") &&
+    /^(file:|content:|data:|blob:)/.test(uri));
+}
+
+export function hasLegacyInspectionPhotoReference(payload: unknown) {
+  return someMedia(payload, ({ uri }) => uri.startsWith("/api/media/image-"));
 }
 
 export async function publishPayload(value: unknown, context?: PublishContext): Promise<unknown> {
@@ -43,7 +58,9 @@ export async function publishPayload(value: unknown, context?: PublishContext): 
 
   if (isMediaValue(value)) {
     if (value.uri.startsWith("/api/media/")) return value;
-    if (value.id && (!context?.signerRole || value.captureId || isDownloadedSignature(value, context)))
+    // An inspection assigns an ID to local thumbnails before upload. Only a server
+    // download (or a capture already acknowledged by the API) can reuse its ID.
+    if (value.id && context && (isDownloadedMedia(value, context) || (context.signerRole && value.captureId)))
       return { ...value, uri: "/api/media/" + value.id };
     const signature = context?.signerRole && context.requireCapture ? {
       kind: context.kind, recordId: context.recordId, signerRole: context.signerRole,

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { decideUpdate, parseUpdatePolicy } from "../src/brlift/mobile-update-policy";
+import { decideUpdate, decideUpdatePrompt, parseUpdatePolicy } from "../src/brlift/mobile-update-policy";
 import { androidUpdateHeaders, closeFeatureUpdate, configureMobileUpdates, mobileUpdateBlocks, permitMobileFeature, mobileUpdateSnapshot, setMobileUpdatePolicy } from "../src/brlift/mobile-update-state";
 
 const release = { latest: 3, version: "1.2.0", downloadUrl: "https://expo.dev/artifacts/eas/app.apk" };
@@ -14,11 +14,25 @@ test("sugere a atualização, exige só as funções escolhidas ou bloqueia o ap
   expect(decideUpdate(scope, null, "pdf")).toBe("current");
 });
 
-test("rejeita URL insegura, código impossível e recursos desconhecidos", () => {
+test("rejeita URL insegura e um limite inválido de uma função conhecida", () => {
   expect(parseUpdatePolicy({ ...release, downloadUrl: "http://expo.dev/artifacts/eas/app.apk" })).toBeNull();
   expect(parseUpdatePolicy({ ...release, downloadUrl: "https://expo.dev@example.test/artifacts/eas/app.apk" })).toBeNull();
   expect(parseUpdatePolicy({ ...release, features: { pdf: 5 } })).toBeNull();
-  expect(parseUpdatePolicy({ ...release, features: { unknown: 2 } })).toBeNull();
+});
+
+test("regra futura não elimina sugestão, mínimo ou bloqueios conhecidos", () => {
+  const policy = parseUpdatePolicy({
+    ...release, latest: 5, minimum: 3, features: { pdf: 4, exportarExcel: 999 },
+  });
+  expect(policy?.features).toEqual({ pdf: 4 });
+  expect(decideUpdatePrompt(policy, 3)).toBe("suggested");
+  expect(decideUpdatePrompt(policy, 3, undefined, 5)).toBe("current");
+  expect(decideUpdatePrompt(policy, 3, "pdf", 5)).toBe("restricted");
+  expect(decideUpdatePrompt(policy, 3, "finalize", 5)).toBe("current");
+  expect(decideUpdatePrompt(policy, 2, undefined, 5)).toBe("required");
+  expect(decideUpdatePrompt(policy, 2, "pdf", 5)).toBe("required");
+  expect(decideUpdatePrompt(policy, 5, "pdf")).toBe("current");
+  expect(decideUpdatePrompt({ ...policy!, latest: 6 }, 3, undefined, 5)).toBe("suggested");
 });
 
 test("APK informa a versão nativa e bloqueio parcial não impede outros fluxos ou envio geral", () => {

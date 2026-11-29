@@ -47,7 +47,7 @@ export function WorkDashboard({ user, tab, items, counts, busy, refreshing, noti
       ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
       ListHeaderComponent={<View style={styles.listHeader}>
         <View style={{ gap: 7 }}>
-          <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>{tab === "reports" ? "Atendimentos" : "Inspeções"}</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>{tab === "reports" ? "Relatório técnico" : "Inspeções"}</Text>
           <Text accessibilityLiveRegion="polite" style={{ color: theme.textMuted, fontSize: 12, lineHeight: 18 }}>{isFiltered ? `${filtered.length} de ${items.length} registros` : `${items.length} ${items.length === 1 ? "registro" : "registros"}`}</Text>
         </View>
         {!!storageError && <View accessibilityRole="alert" style={[styles.feedback, { backgroundColor: theme.danger + "16" }]}><Icon name="alert-circle-outline" size={18} color={theme.danger} /><Text style={{ color: theme.danger, fontSize: 12, flex: 1 }}>Falha ao salvar no aparelho: {storageError}</Text></View>}

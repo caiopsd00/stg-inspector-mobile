@@ -1,27 +1,33 @@
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
 
 import { useAppTheme } from '@/shared/theme/theme';
+import { PhotoViewer } from '@/shared/components/PhotoViewer';
 
 import { InspectionImage } from '../domain/types';
 
 type ImageStripProps = {
   images: InspectionImage[];
+  title?: string;
   onRemove?: (imageId: string) => void;
 };
 
-export function ImageStrip({ images, onRemove }: ImageStripProps) {
+export function ImageStrip({ images, title, onRemove }: ImageStripProps) {
   const theme = useAppTheme();
+  const [selected, setSelected] = useState<number | null>(null);
 
   if (!images.length) {
     return <Text style={[styles.empty, { color: theme.textMuted }]}>Nenhuma imagem adicionada.</Text>;
   }
 
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+    <><ScrollView horizontal showsHorizontalScrollIndicator={false}>
       <View style={styles.row}>
-        {images.map((image) => (
+        {images.map((image, index) => (
           <View key={image.id} style={[styles.frame, { borderColor: theme.border }]}>
-            <Image source={{ uri: image.uri }} style={styles.image} />
+            <Pressable accessibilityRole="button" accessibilityLabel={`Abrir foto ${index + 1}`} onPress={() => setSelected(index)}>
+              <Image source={{ uri: image.uri }} style={styles.image} />
+            </Pressable>
             {onRemove ? (
               <Pressable
                 accessibilityRole="button"
@@ -34,6 +40,8 @@ export function ImageStrip({ images, onRemove }: ImageStripProps) {
         ))}
       </View>
     </ScrollView>
+    {selected !== null && selected < images.length && <PhotoViewer photos={images} start={selected} title={title} onClose={() => setSelected(null)} />}
+    </>
   );
 }
 

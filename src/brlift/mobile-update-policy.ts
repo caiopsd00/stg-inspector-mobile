@@ -34,7 +34,8 @@ export function parseUpdatePolicy(input: unknown): UpdatePolicy | null {
   if (p.features !== undefined && (!p.features || typeof p.features !== "object" || Array.isArray(p.features))) return null;
   const features: UpdatePolicy["features"] = {};
   for (const [key, value] of Object.entries(p.features ?? {})) {
-    if (!updateFeatures.includes(key as UpdateFeature) || !validMinimum(value)) return null;
+    if (!updateFeatures.includes(key as UpdateFeature)) continue;
+    if (!validMinimum(value)) return null;
     features[key as UpdateFeature] = value;
   }
   return { latest, downloadUrl: p.downloadUrl, version: p.version,
@@ -47,4 +48,16 @@ export function decideUpdate(policy: UpdatePolicy | null, installed: number | nu
   if (installed < (policy.minimum ?? 0)) return "required";
   if (feature && installed < (policy.features?.[feature] ?? 0)) return "restricted";
   return "suggested";
+}
+
+export function decideUpdatePrompt(
+  policy: UpdatePolicy | null,
+  installed: number | null,
+  feature?: UpdateFeature,
+  dismissedBuild?: number | null,
+) {
+  const decision = decideUpdate(policy, installed, feature);
+  // Dismissing a suggestion never dismisses a restriction.
+  if (decision === "suggested" && policy?.latest === dismissedBuild) return "current";
+  return decision;
 }

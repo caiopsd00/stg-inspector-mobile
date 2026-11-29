@@ -8,7 +8,7 @@ import { useOperations, type LocalCatalog, type SessionUser } from "../state";
 import { workspaceKey } from "../workspace";
 import { syncCatalog } from "./catalogSync";
 import { ApiError, isRecordVersionConflict, request } from "./client";
-import { localizeMedia, publishPayload } from "./media";
+import { hasLegacyInspectionPhotoReference, localizeMedia, publishPayload } from "./media";
 import { canSeeServerRecord, ownTechnicianId, serverRecordAccess } from "../mobileVisibility";
 import { currentInspectionIdentity } from "../current-identity";
 import { assertCurrentSession, getSessionScope, type SessionScope } from "../session-scope";
@@ -100,8 +100,16 @@ export async function publishWithAcknowledgment(entry: Entry<unknown>, retainAtt
     checkSession();
     const ownAttempt = await AsyncStorage.getItem(key);
     const previous = ownAttempt ? null : await ownedLegacyAttempt(legacy, scope);
-    const existing = ownAttempt || previous;
+    let existing = ownAttempt || previous;
     const queueKey = previous ? legacy : key;
+    if (entry.kind === "inspections" && existing &&
+        hasLegacyInspectionPhotoReference((JSON.parse(existing) as PendingRecordMutation).entry.payload)) {
+      // This snapshot could never have been accepted: a local image ID is not a
+      // media ID. Rebuild it from the saved draft and give it a new mutation ID.
+      checkSession();
+      await AsyncStorage.removeItem(queueKey);
+      existing = null;
+    }
     const snapshot: PendingRecordMutation = existing
       ? JSON.parse(existing)
       : {
