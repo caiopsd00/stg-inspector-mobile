@@ -51,17 +51,11 @@ export function ReportScheduleSection({
               currentIndex === index ? { ...current, ...patch } : current,
             ),
           });
-        let summary = "Dia sem informação operacional";
+        let summary = "Dia sem dados operacionais: não será contabilizado.";
         try {
           if (hasDayData(day)) {
             const totals = dayTotals(day);
-            summary =
-              formatDuration(totals.work) +
-              " trabalho / " +
-              formatDuration(totals.travel) +
-              " deslocamento / " +
-              totals.km +
-              " km";
+            summary = `${formatDuration(totals.work)} de trabalho · ${formatDuration(totals.travel)} de deslocamento · ${totals.km} km`;
           }
         } catch (error) {
           summary = (error as Error).message;

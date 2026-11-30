@@ -9,7 +9,7 @@ import { useOperations } from './state';
 import { assertCurrentSession, getSessionScope, type SessionScope } from './session-scope';
 import { canSeeServerRecord, ownTechnicianId } from './mobileVisibility';
 
-type Job = { id: string; entry: Entry<unknown>; saveIntent?: SaveIntent; blocked?: string; retriedLegacyPhotos?: boolean };
+type Job = { id: string; entry: Entry<unknown>; saveIntent?: SaveIntent; blocked?: string; retriedLegacyPhotos?: boolean; retriedOverwrite?: boolean };
 const versionConflictNotice = 'Há uma versão mais recente. Sua cópia está guardada neste aparelho.';
 type RecordRef = Pick<Entry<unknown>, 'kind' | 'id'>;
 export function isServerRecordRevision(entry: Pick<Entry<unknown>, 'kind' | 'id' | 'version' | 'updatedAt'>) {
@@ -86,6 +86,11 @@ async function deliver(scope: string, key: string, jobId: string): Promise<Deliv
   const job = await changeStorage(async () => {
     const queued = await read(key);
     if (!queued || queued.id !== jobId || currentScope() !== scope) return queued;
+    if (queued.blocked === versionConflictNotice && !queued.retriedOverwrite) {
+      const next: Job = { ...queued, blocked: undefined, retriedOverwrite: true };
+      await AsyncStorage.setItem(key, JSON.stringify(next));
+      return next;
+    }
     if (legacyInspectionPhotoBlock(queued)) {
       const next: Job = { ...queued, blocked: undefined, retriedLegacyPhotos: true };
       await AsyncStorage.setItem(key, JSON.stringify(next));
@@ -166,9 +171,6 @@ export async function saveAndSendRecord(
   const job = await changeStorage(async () => {
     if (currentScope() !== scope) return null;
     const previous = await read(key);
-    // Keep the conflicting input and its original base version intact.
-    // Edits are retained in the form's durable local state separately.
-    if (previous?.blocked === versionConflictNotice) return previous;
     // Keep a blocked or in-flight job for the same revision. A newer edit
     // can replace it, but simply opening and leaving a form must not.
     if (reusePending && previous && previous.entry.updatedAt >= entry.updatedAt)
@@ -192,7 +194,7 @@ export async function flushSavedRecords() {
     for (const key of keys) {
       if (currentScope() !== scope) return;
       const job = await read(key);
-      if (job && (!job.blocked || legacyKmBlock(job) || legacyInspectionPhotoBlock(job))) await sendQueued(scope, key, job.id);
+      if (job && (!job.blocked || (job.blocked === versionConflictNotice && !job.retriedOverwrite) || legacyKmBlock(job) || legacyInspectionPhotoBlock(job))) await sendQueued(scope, key, job.id);
     }
     // Catalog edits have their own durable queue and don't depend on a record save.
     if (currentScope() === scope && useOperations.getState().catalog.some((entry) => entry.pending && !entry.syncError))

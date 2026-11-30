@@ -250,6 +250,11 @@ export function hasReportTravel(p: Report) {
         ),
   );
 }
+export const reportTypeLabels: Record<string, string> = {
+  externo: "Externo",
+  interno: "Interno (Galpão BR LIFT)",
+  remoto: "Remoto",
+};
 export const isNonTravelReport = (type: string) => type === "interno" || type === "remoto";
 export function changeReportType(p: Report, type: string): Report {
   if (!isNonTravelReport(type)) return { ...p, type };

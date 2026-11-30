@@ -28,6 +28,8 @@ vi.mock("expo-file-system/legacy", () => ({
   documentDirectory: "file:///durable/",
   makeDirectoryAsync: vi.fn(),
   downloadAsync: mock.download,
+  getInfoAsync: vi.fn(async () => ({ exists: false })),
+  moveAsync: vi.fn(),
   deleteAsync: mock.remove,
 }));
 vi.mock("expo-sharing", () => ({ shareAsync: vi.fn() }));
@@ -351,20 +353,26 @@ describe("persistência e sincronização do código mobile real", () => {
     expect([...mock.storage.keys()].some((key) => key.includes(":saves:"))).toBe(true);
   });
 
-  it("salvar depois de um conflito mantém intocados a base e o conteúdo da tentativa em revisão", async () => {
+  it("envia a nova edição com sobrescrita, mesmo após um conflito legado", async () => {
     useOperations.getState().setUser({ id: "test", role: "admin" });
     const entry = { ...record(), version: 2 };
     mock.fetch.mockImplementation(versionConflict);
     await saveAndSendRecord(entry);
     const key = "brlift-db:test-db:saves:test:reports:test-report";
-    const queued = mock.storage.get(key);
-    expect(queued).toContain("Há uma versão mais recente");
+    expect(mock.storage.get(key)).toContain("Há uma versão mais recente");
     const edited = { ...entry, updatedAt: "t2", payload: { ...entry.payload, observations: "nova nota local" } };
     useOperations.getState().putReport(edited);
     await saveLocalRecord("reports", entry.id);
+    mock.fetch.mockImplementationOnce((_url, options) => {
+      const input = JSON.parse(options.body);
+      expect(input.overwrite).toBe(true);
+      expect(input.baseVersion).toBe(2);
+      expect(input.payload.observations).toBe("nova nota local");
+      return response({ item: { ...edited, version: 4 } });
+    });
     await saveAndSendRecord(edited);
-    expect(mock.storage.get(key)).toBe(queued);
-    expect(mock.fetch).toHaveBeenCalledTimes(1);
+    expect(mock.storage.get(key)).toBeUndefined();
+    expect(mock.fetch).toHaveBeenCalledTimes(2);
     expect(useOperations.getState().reports[0].payload.observations).toBe("nova nota local");
   });
 

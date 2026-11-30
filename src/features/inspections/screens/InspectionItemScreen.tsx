@@ -30,7 +30,7 @@ import { InspectionStorageNotice } from '../components/InspectionStorageNotice';
 import { SituationSelector } from '../components/SituationSelector';
 import { ItemNavigationTarget, ItemSituation } from '../domain/types';
 import { useInspectionItemDraft } from '../hooks/useInspectionItemDraft';
-import { pickAndPersistInspectionImageAsync } from '../services/imageService';
+import { pickAndPersistInspectionImagesAsync } from '../services/imageService';
 import {
   getAdjacentTarget,
   getInspectionProgress,
@@ -224,7 +224,7 @@ export function InspectionItemScreen() {
       return;
     }
 
-    const target = getAdjacentTarget(latestInspection, currentItemId, direction, guided || pendingOnly);
+    const target = getAdjacentTarget(latestInspection, currentItemId, direction, pendingOnly);
 
     if (target) {
       navigateTo(target.sectionId, target.itemId, direction);
@@ -234,7 +234,7 @@ export function InspectionItemScreen() {
     if (direction === 'next') {
       const progress = getInspectionProgress(latestInspection);
       const hasPending = getPendingItemTargets(latestInspection).length > 0;
-      if (guided && hasPending) {
+      if (guided && pendingOnly && hasPending) {
         const first = getPendingItemTargets(latestInspection).find((item) => item.itemId !== currentItemId);
         if (first) { navigateTo(first.sectionId, first.itemId, direction); return; }
       }
@@ -250,9 +250,9 @@ export function InspectionItemScreen() {
   async function addImage() {
     try {
       setIsAddingImage(true);
-      const image = await pickAndPersistInspectionImageAsync(currentInspectionId, currentItemId);
+      const images = await pickAndPersistInspectionImagesAsync(currentInspectionId, currentItemId);
 
-      if (image) {
+      for (const image of images) {
         addImageToItem(currentInspectionId, currentSectionId, currentItemId, image);
       }
     } catch (error) {
@@ -310,21 +310,21 @@ export function InspectionItemScreen() {
             <View style={{ gap: 6 }}>
               <Text numberOfLines={1} style={{ color: theme.brandText, fontWeight: '800', fontSize: 12 }}>{currentSection.name}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={`Ler item ${currentItem.code}`} onPress={() => alert(currentItem.code, currentItem.name)}>
-                <Text numberOfLines={3} style={{ color: theme.text, fontSize: 19, lineHeight: 23, fontWeight: '800' }}>{currentItem.code} · {currentItem.name}</Text>
+                <Text numberOfLines={3} style={{ color: theme.text, fontSize: 19, lineHeight: 23, fontWeight: '800' }}>{currentItem.code} — {currentItem.name}</Text>
               </Pressable>
             </View>
             <View style={{ gap: 6 }}>
               <SituationSelector onChange={saveSituation} value={currentItem.situation} />
               <Text style={{ color: theme.textMuted, fontSize: 11, lineHeight: 15 }}>A — Em conformidade · B — Programar manutenção · C — Falha crítica · D — Não se aplica</Text>
             </View>
-            <AppButton variant="secondary" onPress={() => setPhotosOpen(true)}>{photoCount ? `Fotos do item (${photoCount})` : 'Adicionar fotos'}</AppButton>
+            <AppButton variant="secondary" onPress={() => setPhotosOpen(true)}>{photoCount ? `Fotos deste item (${photoCount})` : 'Adicionar fotos'}</AppButton>
             <View style={{ flex: 1, minHeight: 0, gap: 5 }}>
-              <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>Observações (opcional)</Text>
-              <TextInput accessibilityLabel="Observações deste item (opcional)" multiline value={draftObservation} onChangeText={setDraftObservation} onBlur={flushObservation} placeholder="Digite a observação" placeholderTextColor={theme.textMuted} textAlignVertical="top"
+              <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>Observações deste item (opcional)</Text>
+              <TextInput accessibilityLabel="Observações deste item (opcional)" multiline value={draftObservation} onChangeText={(value) => setDraftObservation(value.toUpperCase())} onBlur={flushObservation} textAlignVertical="top"
                 style={{ flex: 1, color: theme.text, backgroundColor: theme.input, borderColor: theme.border, borderWidth: 1, borderRadius: 12, padding: 10, fontSize: 14 }} />
             </View>
           </> : <>
-          <FormHeader eyebrow={currentSection.name} title={`${currentItem.code} · ${currentItem.name}`} />
+          <FormHeader eyebrow={currentSection.name} title={`${currentItem.code} — ${currentItem.name}`} />
 
           <FormPanel title="Qual é a situação deste item?" hint="A — Em conformidade · B — Programar manutenção · C — Falha crítica · D — Não se aplica">
             <SituationSelector onChange={saveSituation} value={currentItem.situation} />
@@ -387,9 +387,9 @@ function InspectionObservationField({ value, onChange }: { value: string; onChan
   const target = useFormScrollTarget();
   return <View ref={target.ref} collapsable={false} testID="scroll-field-Observações deste item (opcional)">
     <FormPanel title="Observações deste item (opcional)">
-      <TextInput accessibilityLabel="Observações deste item (opcional)" multiline value={value} onChangeText={onChange}
+      <TextInput accessibilityLabel="Observações deste item (opcional)" multiline value={value} onChangeText={(value) => onChange(value.toUpperCase())}
         onPressIn={target.align} onPointerDown={target.align} onFocus={target.align} onBlur={target.release}
-        placeholder="Digite a observação" placeholderTextColor={theme.textMuted} textAlignVertical="top"
+        textAlignVertical="top"
         style={[styles.input, { backgroundColor: theme.input, borderColor: theme.border, color: theme.text }]} />
     </FormPanel>
   </View>;

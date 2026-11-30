@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
 import { alert } from "@/shared/components/app-dialog";
-import { BackHandler, Text } from "react-native";
+import { AppState, BackHandler, Text } from "react-native";
 import type { Kind } from "@/contracts/domain";
-import { canAdminister, isTechnician } from "@/contracts/domain";
+import { canAdminister, isTechnician, singleService } from "@/contracts/domain";
 import { Screen } from "@/shared/components/Screen";
 import { AppButton } from "@/shared/components/AppButton";
 import { BrandPanel } from "@/shared/components/Brand";
 import { useAppTheme } from "@/shared/theme/theme";
 import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
 import { useOperations } from "./state";
+import { normalizeInspectionResult } from "@/contracts/inspection-template";
 import { login, logout, refresh, ApiError } from "./api";
 import { API_ENVIRONMENT_LABEL } from "./api/environment";
 import { permitMobileFeature } from "./mobile-update-state";
@@ -44,7 +45,18 @@ export function HomeScreen() {
   const [notice, setNotice] = useState("");
   const operationPending = useRef(false);
   const navigationPending = useRef(false);
-  useFocusEffect(useCallback(() => { navigationPending.current = false; }, []));
+  const actorId = state.user?.id;
+  const refreshVisible = useCallback(() => {
+    if (actorId && hydrated && !operationPending.current) void refresh().catch(() => undefined);
+  }, [actorId, hydrated]);
+  useFocusEffect(useCallback(() => {
+    navigationPending.current = false;
+    refreshVisible();
+    const subscription = AppState.addEventListener("change", (status) => {
+      if (status === "active") refreshVisible();
+    });
+    return () => subscription.remove();
+  }, [refreshVisible]));
   useEffect(() => {
     if (!profileOpen) return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -110,8 +122,27 @@ export function HomeScreen() {
   function openRecord(item: RecordListItem) {
     if (navigationPending.current) return;
     navigationPending.current = true;
-    if (item.kind === "reports") router.push({ pathname: "/reports/[id]", params: { id: item.id } });
-    else router.push({ pathname: "/inspections/[inspectionId]/sections", params: { inspectionId: item.id } });
+    if (item.kind === "reports") {
+      const report = useOperations.getState().reports.find((entry) => entry.id === item.id);
+      if (report && (report.payload.formRevision !== 2 || report.payload.reasons.some((reason) => reason.services.length !== 1))) {
+        state.putReport({ ...report, payload: {
+          ...report.payload, formRevision: 2,
+          reasons: report.payload.reasons.map((reason) => ({ ...reason, services: [singleService(reason)] })),
+        } });
+      }
+      router.push({ pathname: "/reports/[id]", params: { id: item.id } });
+    } else {
+      const store = useInspectionStore.getState();
+      const inspection = store.inspections.find((entry) => entry.id === item.id);
+      if (inspection) {
+        const result = normalizeInspectionResult(inspection.documentFields["011"] || "");
+        if (inspection.formRevision !== 2 || (result && result !== inspection.documentFields["011"])) {
+          store.replaceInspection({ ...inspection, formRevision: 2,
+            documentFields: result ? { ...inspection.documentFields, "011": result } : inspection.documentFields });
+        }
+      }
+      router.push({ pathname: "/inspections/[inspectionId]/sections", params: { inspectionId: item.id } });
+    }
   }
   function createRecord() {
     if (operationPending.current || navigationPending.current) return;
@@ -144,7 +175,7 @@ export function HomeScreen() {
     user={state.user} tab={tab} items={tab === "reports" ? reports : inspectionRows}
     counts={{ reports: reports.length, inspections: inspectionRows.length }} busy={busy} refreshing={refreshing}
     notice={notice} activityLabel={activityLabel} storageError={storageError} onDismissNotice={() => setNotice("")}
-    onTab={setTab} onRefresh={() => void updateFromServer()} onProfile={() => setProfileOpen(true)} onLogout={() => void task(logout)}
+    onTab={setTab} onFilterActivity={refreshVisible} onRefresh={() => void updateFromServer()} onProfile={() => setProfileOpen(true)} onLogout={() => void task(logout)}
     onCatalog={() => {
       if (navigationPending.current || !canAdminister(useOperations.getState().user?.role)) return;
       if (!permitMobileFeature("registrations")) return;

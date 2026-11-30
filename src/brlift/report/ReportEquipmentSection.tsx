@@ -48,15 +48,14 @@ export function ReportEquipmentSection({
           })
         }
       />
-      {!entry.clientId && <Text style={{ color: theme.textMuted }}>Selecione o cliente antes de escolher ou cadastrar o equipamento.</Text>}
+      {!entry.clientId && <Text style={{ color: theme.textMuted }}>Selecione o cliente para consultar ou cadastrar seus equipamentos.</Text>}
       {equipmentFields.filter(([key]) => key !== "nominalCapacity").map(([key, label]) => (
         <Field key={key} label={label} errorKey={`equipment.${key}`} value={report.equipment[key]} readOnly onChange={() => undefined} />
       ))}
-      <Text style={{ color: theme.textMuted }}>Dados do cadastro somente para consulta. Use + Equipamento ou Editar para alterar.</Text>
+      <Text style={{ color: theme.textMuted }}>Dados somente para consulta. Para criar ou alterar o cadastro, use + Equipamento ou Editar equipamento.</Text>
       <Field label="Operador" value={report.operator} onChange={(operator) => onReportChange({ operator })} />
       <Text style={{ color: theme.textMuted }}>
-        Leituras de {entry.date}: salvas no atendimento, nunca no cadastro do
-        equipamento.
+        Horímetro e quilometragem
       </Text>
       {(["odometer", "hourmeterLower", "hourmeterUpper"] as const).map(
         (key, index) => (

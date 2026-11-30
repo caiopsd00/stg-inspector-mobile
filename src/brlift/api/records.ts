@@ -135,10 +135,10 @@ export async function publishWithAcknowledgment(entry: Entry<unknown>, retainAtt
     checkSession();
     const result = await request<{ item: Entry<unknown> }>(
       `/${entry.kind}/${entry.id}`,
-      { ...snapshot.entry, baseVersion: snapshot.entry.version, mutationId: snapshot.mutationId, saveIntent: snapshot.saveIntent },
+      { ...snapshot.entry, baseVersion: snapshot.entry.version, overwrite: true, mutationId: snapshot.mutationId, saveIntent: snapshot.saveIntent },
       "PUT",
     ).catch(async (error) => {
-      if (error instanceof ApiError && ([400, 422].includes(error.status || 0) ||
+      if (error instanceof ApiError && ([400, 422].includes(error.status || 0) || isRecordVersionConflict(error) ||
         (error.status === 409 && !isRecordVersionConflict(error) && /já cadastrado/i.test(error.message)))) {
         await AsyncStorage.removeItem(queueKey);
         throw new RejectedRecordVersion(error, snapshot.entry.updatedAt, snapshot.saveIntent);
@@ -294,8 +294,16 @@ export async function refreshCatalogKind(kind: CatalogKind, scope = getSessionSc
   }
 }
 
-export async function refresh() {
+let refreshing: { scope: SessionScope; task: Promise<number> } | undefined;
+export function refresh() {
   const scope = getSessionScope();
+  if (refreshing && refreshing.scope.actorId === scope.actorId && refreshing.scope.databaseId === scope.databaseId) return refreshing.task;
+  const task = refreshAll(scope).finally(() => { if (refreshing?.task === task) refreshing = undefined; });
+  refreshing = { scope, task };
+  return task;
+}
+
+async function refreshAll(scope: SessionScope) {
   const session = await request<{ user?: SessionUser; databaseId?: string; contractVersion?: number }>("/auth/me");
   if (session.databaseId && session.databaseId !== useOperations.getState().databaseId)
     throw Error("O banco mudou. Entre novamente para revisar o espaço local, sem apagar seus dados.");
@@ -358,7 +366,18 @@ export async function refresh() {
       // A repaired identity/CPF may change without a record version bump.
       // Refresh clean copies from the authoritative DTO even at the same version.
 
-      const payload = await localizeMedia(item.payload, item.id, scope);
+      // A broken or missing attachment must not hide otherwise readable records.
+      let payload: unknown;
+      try {
+        payload = await localizeMedia(item.payload, item.id, scope);
+      } catch {
+        assertCurrentSession(scope);
+        if (local && item.version === (localReport?.version ?? operations.inspectionMeta[item.id]?.version)) {
+          skipped++;
+          continue;
+        }
+        payload = item.payload;
+      }
       assertCurrentSession(scope);
       const latest = useOperations.getState();
       if (kind === "reports") {

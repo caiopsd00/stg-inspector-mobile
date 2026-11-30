@@ -100,7 +100,6 @@ export function ReportScreen() {
     <ReportFold
       title={title}
       id={section}
-      hint={({ A: "Informe cliente e equipe; veículo, solicitante e local são opcionais.", B: "Confira os dados do equipamento e as leituras do atendimento.", C: "Informe o motivo e o serviço realizado; observações, pendências e fotos são opcionais.", D: "Peças são opcionais; código, descrição e fornecedor vêm do cadastro. Quantidade e tipo de aplicação pertencem ao atendimento.", E: "Preencha os dias com dados operacionais; pausas são descontadas somente do período informado.", F: "Informe os status e as assinaturas para finalizar." } as Record<string, string>)[section]}
       errors={sectionErrors(section)}
       status={allIssues.some((issue) => issue.section === section) ? "pending" : "complete"}
     >{children}</ReportFold>
@@ -110,9 +109,9 @@ export function ReportScreen() {
     <Screen keyboardAware scrollViewRef={scrollRef} footer={<RecordActions kind="reports" id={entry.id} validate={validate} finalize={finalize} />}>
       <FormValidation issues={visibleIssues} onFieldFinished={() => undefined}>
       <MobileAccordion active={activePath} onChange={setActivePath}>
-      <FormHeader eyebrow="Relatório técnico" title={entry.number ? `Atendimento ${entry.number}` : "Novo atendimento"} description="Preencha no seu ritmo, mesmo sem internet." />
+      <FormHeader eyebrow="Relatório técnico" title={entry.number ? `Atendimento técnico ${entry.number}` : "Atendimento técnico"} />
       {!!visibleIssues.length && <View accessibilityRole="alert" style={{ backgroundColor: theme.danger + "14", borderColor: theme.danger, borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 }}><Text style={{ color: theme.danger, fontWeight: "800", fontSize: 13 }}>Revise os campos destacados</Text><Text style={{ color: theme.text, fontSize: 12, lineHeight: 18 }}>{visibleIssues[0].message}</Text></View>}
-      <FormPanel title="Identificação do atendimento">
+      <FormPanel title="Identificação">
       <Field
         label="O.S. OMIE"
         errorKey="number"

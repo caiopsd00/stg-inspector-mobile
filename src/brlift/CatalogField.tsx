@@ -156,7 +156,7 @@ export function CatalogField({
           disabled={!actions.edit}
           onPress={() => { if (!permitMobileFeature("registrations")) return; setModalReady(false); setEdit(selected!); }}
         >
-          Editar
+          Editar {names[kind].toLowerCase()}
         </AppButton>
         {!!selected?.version&&selected?.pending&&<AppButton variant="ghost" onPress={()=>reviewCatalogConflict(selected)}>Revisar conflito</AppButton>}
         {actions.archive && <AppButton
@@ -197,7 +197,7 @@ export function CatalogField({
             keyboardAware adjustKeyboardInsets
             alignmentReady={modalReady}
           >
-            <Title>Cadastro de {names[kind]}</Title>
+            <Title>{edit.version ? "Editar" : "Cadastrar"} {names[kind].toLowerCase()}</Title>
             {kind !== "equipment" && kind !== "vehicles" && <Field
               label={kind === "parts" ? "Descrição da peça" : "Nome"}
               value={edit.name}
@@ -228,7 +228,7 @@ export function CatalogField({
               onChange={(supplier) => setEdit({ ...edit, data: { ...edit.data, supplier } })}
             />}
             {kind === "equipment" && <Choice
-              label="Tipo do equipamento"
+              label="Tipo"
               value={edit.data.type as string || ""}
               options={equipmentTypes.map((value) => ({ value, label: value }))}
               onChange={(type) => setEdit({ ...edit, data: { ...edit.data, type } })}
@@ -242,7 +242,7 @@ export function CatalogField({
                 onChange={(value) => setEdit({ ...edit, data: { ...edit.data, [key]: value } })}
               />;
             })}
-            <AppButton onPress={save}>Salvar cadastro no aparelho</AppButton>
+            <AppButton onPress={save}>Salvar cadastro</AppButton>
             <AppButton variant="secondary" onPress={() => setEdit(null)}>
               Cancelar
             </AppButton>

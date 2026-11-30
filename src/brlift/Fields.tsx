@@ -1,3 +1,5 @@
+import { formatInput, formatForLabel } from "./input-format";
+import { signatureDateTime } from "@/contracts/domain";
 import { useCallback, useEffect, useRef, useState, type PropsWithChildren, type ReactNode } from "react";
 import { alert } from "@/shared/components/app-dialog";
 import { AppDialogHost } from "@/shared/components/AppDialogHost";
@@ -17,7 +19,7 @@ import SignatureCanvas, {
 import * as FileSystem from "expo-file-system/legacy";
 import { useAppTheme } from "@/shared/theme/theme";
 import { AppButton } from "@/shared/components/AppButton";
-import { pickAndPersistInspectionImageAsync } from "@/features/inspections/services/imageService";
+import { pickAndPersistInspectionImagesAsync } from "@/features/inspections/services/imageService";
 import { PhotoViewer } from "@/shared/components/PhotoViewer";
 import { saveSignatureImageAsync } from "@/features/inspections/storage/inspectionStorage";
 import type { Media } from "@/contracts/domain";
@@ -53,6 +55,7 @@ export function Field({
   readOnly = false,
   errorKey,
   rightAccessory,
+  preserveCase = false,
 }: {
   label: string;
   value: string | number | null | undefined;
@@ -65,10 +68,12 @@ export function Field({
   readOnly?: boolean;
   errorKey?: string;
   rightAccessory?: ReactNode;
+  preserveCase?: boolean;
 }) {
   const t = useAppTheme();
   const error = useFieldError(errorKey);
   const [focused, setFocused] = useState(false);
+  const format = formatForLabel(label);
   const target = useFormScrollTarget();
   const { onFieldFinished } = useFormValidation();
   return (
@@ -77,8 +82,8 @@ export function Field({
       <View style={{ flexDirection: "row", alignItems: "stretch", gap: 8 }}>
       <TextInput
         accessibilityLabel={label}
-        value={String(value ?? "")}
-        onChangeText={onChange}
+        value={format ? formatInput(String(value ?? ""), format) : String(value ?? "")}
+        onChangeText={(value) => onChange(format ? formatInput(value, format) : preserveCase || numeric || secure || /e-mail|buscar/i.test(label) ? value : value.toUpperCase())}
         onPressIn={target.align}
         onPointerDown={target.align}
         onFocus={() => { setFocused(true); target.align(); }}
@@ -171,7 +176,7 @@ export function Choice({
         onPress={toggleOptions}
         style={({ pressed }) => ({ flexDirection: "row", gap: 10, alignItems: "center", minHeight: 52, borderWidth: 1, borderColor: error ? t.danger : open ? t.brandText : t.border, backgroundColor: t.input, borderRadius: 12, padding: 14, opacity: pressed ? 0.7 : 1 })}
       >
-        <Text style={{ flex: 1, color: value ? t.text : t.textMuted, fontSize: 14 }}>{options.find((v) => v.value === value)?.label || "Selecionar"}</Text>
+        <Text style={{ flex: 1, color: value ? t.text : t.textMuted, fontSize: 14 }}>{options.find((v) => v.value === value)?.label || (searchable ? "Selecione ou pesquise" : "Selecione")}</Text>
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} color={open ? t.brandText : t.textMuted} />
       </Pressable>
       {open && (
@@ -183,7 +188,7 @@ export function Choice({
               value={query}
               onChangeText={setQuery}
               onFocus={target.align}
-              placeholder="Buscar..."
+              placeholder="Selecione ou pesquise"
               placeholderTextColor={t.textMuted}
               style={{ minHeight: 46, borderRadius: 10, borderWidth: 1, borderColor: t.border, backgroundColor: t.input, color: t.text, paddingHorizontal: 12, fontSize: 15 }}
             />
@@ -286,11 +291,11 @@ export function Photos({
         onPress={async () => {
           setBusy(true);
           try {
-            const p = await pickAndPersistInspectionImageAsync(
+            const images = await pickAndPersistInspectionImagesAsync(
               recordId,
               "service",
             );
-            if (p) latest.current.onChange([...latest.current.items, p]);
+            if (images.length) latest.current.onChange([...latest.current.items, ...images]);
           } catch (e) {
             alert("Foto", (e as Error).message);
           } finally {
@@ -360,7 +365,13 @@ export function Signature({
       ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT).catch(() => undefined);
     };
   }, [open, value?.uri]);
-  const signerName = value?.signerName ?? defaultName ?? "";
+  const [signerName, setSignerName] = useState("");
+  const openSignature = () => {
+    setSignerName((value?.signerName || defaultName || "").toUpperCase());
+    setOpen(true);
+  };
+  const signerRole = label === "Assinatura do cliente" ? "Representante do cliente" :
+    label === "Assinatura do auxiliar" ? "Auxiliar" : "Técnico";
   async function save(data: string) {
     if (!saveRequested.current) return;
     saveRequested.current = false;
@@ -379,14 +390,14 @@ export function Signature({
     <View style={{ gap: 8 }}>
       <Title>{label}</Title>
       {value?.uri ? <>
-        <Field label="Nome de quem assinou" value={signerName} onChange={(name) => latestChange.current({ ...value, signerName: name })} />
-        <Image
+        <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${label.toLowerCase()}`} onPress={openSignature}><Image
           source={{ uri: value.uri }}
           style={{ height: 90, backgroundColor: "white" }}
           resizeMode="contain"
-        />
+        /></Pressable>
+        <Text style={{ color: theme.textMuted }}>{value.signerName || defaultName || "Nome não registrado"} · {signerRole}{value.createdAt ? " · " + signatureDateTime(value.createdAt) : ""}</Text>
         <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
-          <AppButton variant="secondary" onPress={() => setOpen(true)}>Assinar novamente</AppButton>
+          <AppButton variant="secondary" onPress={openSignature}>Assinar</AppButton>
           <AppButton
             variant="secondary"
             onPress={() => latestChange.current(undefined)}
@@ -394,7 +405,7 @@ export function Signature({
             Limpar
           </AppButton>
         </View>
-      </> : <SignatureTile label={label} onPress={() => setOpen(true)} />}
+      </> : <SignatureTile label={label} onPress={openSignature} />}
       <ErrorText fieldKey={errorKey} />
       <ScrollAlignmentBoundary><Modal
         visible={open}
@@ -413,14 +424,15 @@ export function Signature({
             gap: 8,
           }}
         >
-          <View style={{ flex: 1, minHeight: landscape ? 120 : 240, borderRadius: 10, overflow: "hidden", backgroundColor: "white" }}>
+          <Field label="Nome de quem assinou" value={signerName} onChange={setSignerName} />
+          <View style={{ flex: 1, minHeight: landscape ? 96 : 240, borderRadius: 10, overflow: "hidden", backgroundColor: "white" }}>
           <SignatureCanvas
             ref={ref}
             onOK={save}
             onEmpty={() => {
               if (!saveRequested.current) return;
               saveRequested.current = false;
-              alert("Assinatura vazia", "Desenhe a assinatura ou toque em Cancelar para manter a anterior.");
+              alert(label, "Desenhe a assinatura antes de salvar.");
             }}
             backgroundColor="white"
             penColor="#111"
@@ -432,11 +444,12 @@ export function Signature({
           <AppButton
             disabled={busy || loadingExisting}
             onPress={() => {
+              if (!signerName.trim()) { alert(label, "Informe o nome de quem assinou."); return; }
               saveRequested.current = true;
               ref.current?.readSignature();
             }}
             style={landscape ? { flex: 1 } : undefined}
-          >{busy ? "Salvando…" : loadingExisting ? "Carregando…" : "Salvar"}</AppButton>
+          >{busy ? "Salvando…" : loadingExisting ? "Carregando assinatura…" : "Salvar"}</AppButton>
           <AppButton
             disabled={busy}
             variant="secondary"

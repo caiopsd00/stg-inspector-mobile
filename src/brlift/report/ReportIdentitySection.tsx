@@ -1,6 +1,6 @@
 import { alert } from '@/shared/components/app-dialog';
 import { Text } from 'react-native';
-import { changeEntryClient, changeReportType, hasReportTravel, isNonTravelReport, type Report, type TeamMember } from '@/contracts/domain';
+import { changeEntryClient, changeReportType, hasReportTravel, isNonTravelReport, reportTypeLabels, type Report, type TeamMember } from '@/contracts/domain';
 import { AppButton } from '@/shared/components/AppButton';
 import { useAppTheme } from '@/shared/theme/theme';
 import type { LocalEntry } from '../state';
@@ -18,13 +18,13 @@ export function ReportIdentitySection({ entry, report, team, onEntryChange, onRe
   const path = useMobileAccordionPath();
   const teamErrors = issues.filter((issue) => issue.key.startsWith('team.'));
   const changeType = (type: string) => {
-    if (isNonTravelReport(type) && hasReportTravel(report)) alert('Tipo de atendimento', 'O atendimento interno ou remoto usa somente períodos de trabalho. Remover os dados de deslocamento do cronograma?', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Remover deslocamentos', onPress: () => onReportChange(changeReportType(report, type)) }]);
+    if (isNonTravelReport(type) && hasReportTravel(report)) alert('Remover deslocamentos?', 'O atendimento interno ou remoto usa somente períodos de trabalho.', [{ text: 'Cancelar', style: 'cancel' }, { text: 'Remover', style: 'destructive', onPress: () => onReportChange(changeReportType(report, type)) }]);
     else onReportChange(changeReportType(report, type));
   };
   return <>
     <CatalogField kind="clients" errorKey="clientId" value={entry.clientId} onChange={(clientId) => onEntryChange(changeEntryClient(entry, clientId))} />
     <CatalogField kind="vehicles" value={entry.vehicleId || null} onChange={(vehicleId) => onEntryChange({ vehicleId })} />
-    <Choice label="Tipo de atendimento" value={report.type} inline options={[{ value: 'externo', label: 'Externo' }, { value: 'interno', label: 'Interno (Galpão BR LIFT)' }, { value: 'remoto', label: 'Remoto' }]} onChange={changeType} />
+    <Choice label="Tipo de atendimento" value={report.type} inline options={Object.entries(reportTypeLabels).map(([value, label]) => ({ value, label }))} onChange={changeType} />
     <Field label="Solicitante" value={report.requester} onChange={(requester) => onReportChange({ requester })} />
     {!isNonTravelReport(report.type) && <Field label="Local" value={report.location} onChange={(location) => onReportChange({ location })} />}
     <ReportFold id="team" nested title="Equipe do atendimento" errors={teamErrors.length}>

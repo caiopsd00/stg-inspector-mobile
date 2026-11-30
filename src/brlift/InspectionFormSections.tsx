@@ -1,22 +1,21 @@
 import { useState } from 'react';
 import { alert } from '@/shared/components/app-dialog';
-import { Image, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { Text, View } from 'react-native';
 import { documentFields, documentImageSlots, normalizeInspectionResult } from '@/contracts/inspection-template';
 import type { Inspection, InspectionItem } from '@/features/inspections/domain/types';
 import { useInspectionStore } from '@/features/inspections/storage/useInspectionStore';
-import { pickAndPersistInspectionImageAsync } from '@/features/inspections/services/imageService';
+import { pickAndPersistInspectionImagesAsync } from '@/features/inspections/services/imageService';
 import { ImageStrip } from '@/features/inspections/components/ImageStrip';
 import { SituationSelector } from '@/features/inspections/components/SituationSelector';
 import { AppButton } from '@/shared/components/AppButton';
 import { useAppTheme } from '@/shared/theme/theme';
-import { ApplicableField, Choice, Field, SignatureTile, Title } from './Fields';
+import { ApplicableField, Choice, Field, Signature, Title } from './Fields';
 import { CatalogField } from './CatalogField';
 import { DateField } from './DateField';
 import { ReportFold } from './ReportFold';
 import { useOperations } from './state';
 import { updateInspectionMeta } from './inspectionMetaActions';
-import { useFieldError, ErrorText } from './FormValidation';
+import { useFieldError } from './FormValidation';
 
 export const inspectionSectionTitles = [
   ['A', 'Identificação e dados do equipamento'], ['schedule', 'Cronograma de atendimento'], ['B', 'Checklist técnico'], ['C', 'Assinatura e finalização'],
@@ -52,8 +51,8 @@ export function InspectionDocumentPhotos({ inspection, slot, label }: { inspecti
   async function addImage() {
     setBusy(true);
     try {
-      const image = await pickAndPersistInspectionImageAsync(inspection.id, slot);
-      if (image) useInspectionStore.getState().addDocumentImage(inspection.id, slot, image);
+      const images = await pickAndPersistInspectionImagesAsync(inspection.id, slot);
+      for (const image of images) useInspectionStore.getState().addDocumentImage(inspection.id, slot, image);
     } catch (error) { alert('Imagem indisponível', error instanceof Error ? error.message : 'Não foi possível salvar a imagem.'); }
     finally { setBusy(false); }
   }
@@ -77,36 +76,25 @@ export function InspectionFinalizationSection({ inspection }: { inspection: Insp
         : inspection.clientSignature === undefined
           ? inspection.signature || (inspection.signatureUri ? { uri: inspection.signatureUri } : undefined)
           : inspection.clientSignature;
-      const uri = savedSignature?.uri;
       const title = role === 'technician' ? 'Assinatura do técnico' : 'Assinatura do cliente';
       const entity = catalog.find((item) => item.id === (role === 'technician' ? meta.technicianId : meta.clientId));
-      const signerName = savedSignature?.signerName ?? (entity?.name || (role === 'technician' ? inspection.documentFields['164'] : inspection.clientSnapshot?.name) || '');
-      const capture = () => router.push({ pathname: '/inspections/[inspectionId]/signature', params: { inspectionId: inspection.id, role } });
-      function updateSignerName(name: string) {
-        const current = useInspectionStore.getState().inspections.find((item) => item.id === inspection.id);
-        if (!current) return;
-        const updatedAt = new Date().toISOString();
-        if (role === 'technician' && current.technicianSignature?.uri) {
-          useInspectionStore.getState().replaceInspection({ ...current, technicianSignature: { ...current.technicianSignature, signerName: name }, updatedAt });
-        } else if (role === 'client' && current.clientSignature !== null) {
-          const clientSignature = current.clientSignature || current.signature ||
-            (current.signatureUri ? { uri: current.signatureUri } : undefined);
-          if (!clientSignature) return;
-          useInspectionStore.getState().replaceInspection({ ...current, clientSignature: { ...clientSignature, signerName: name }, updatedAt });
-        }
-      }
-      return <View key={role} style={{ gap: 12, paddingTop: 16, borderTopWidth: 1, borderColor: theme.border }}><Text style={{ color: theme.text, fontWeight: '800', fontSize: 15 }}>{title}</Text>
-        {!!uri && <Field label="Nome de quem assinou" value={signerName} onChange={updateSignerName} />}
-        {!!uri && <Image accessibilityLabel={title} resizeMode="contain" source={{ uri }} style={{ height: 110, width: '100%', backgroundColor: '#fff', borderRadius: 12 }} />}
-        {uri ? <>
-          <Text style={{ color: theme.textMuted, fontSize: 12 }}>{entity?.name || 'Nome pendente'} · {entity?.identifier || 'Documento pendente'}</Text>
-          <AppButton variant="secondary" onPress={capture}>Assinar novamente</AppButton>
-          <AppButton variant="ghost" onPress={() => useInspectionStore.getState().clearSignature(inspection.id, role)}>Limpar assinatura</AppButton>
-        </> : <SignatureTile label={title} onPress={capture} />}
-        <ErrorText fieldKey={role === 'technician' ? 'technicianSignature' : 'clientSignature'} />
-      </View>;
+      return <Signature key={role} recordId={inspection.id} label={title}
+        defaultName={entity?.name || (role === 'technician' ? inspection.documentFields['164'] : inspection.clientSnapshot?.name)}
+        value={savedSignature?.uri ? { ...savedSignature, name: savedSignature.name || 'assinatura.png' } : undefined}
+        errorKey={role === 'technician' ? 'technicianSignature' : 'clientSignature'}
+        onChange={(signature) => {
+          const store = useInspectionStore.getState();
+          const current = store.inspections.find((item) => item.id === inspection.id);
+          if (!current) return;
+          if (!signature) { store.clearSignature(inspection.id, role); return; }
+          store.replaceInspection({
+            ...current,
+            ...(role === 'technician' ? { technicianSignature: signature }
+              : { clientSignature: signature, signature: undefined, signatureDataUrl: undefined, signatureUri: signature.uri }),
+            updatedAt: new Date().toISOString(),
+          });
+        }} />;
     })}
-    <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 19 }}>A finalização exige todos os itens, resultado da vistoria e as duas assinaturas.</Text>
   </>;
 }
 
@@ -117,8 +105,8 @@ export function InspectionQuestionFields({ inspection, sectionId, item }: { insp
   async function addImage() {
     setBusy(true);
     try {
-      const image = await pickAndPersistInspectionImageAsync(inspection.id, item.id);
-      if (image) useInspectionStore.getState().addImageToItem(inspection.id, sectionId, item.id, image);
+      const images = await pickAndPersistInspectionImagesAsync(inspection.id, item.id);
+      for (const image of images) useInspectionStore.getState().addImageToItem(inspection.id, sectionId, item.id, image);
     } catch (error) { alert('Imagem indisponível', error instanceof Error ? error.message : 'Não foi possível salvar a imagem.'); }
     finally { setBusy(false); }
   }

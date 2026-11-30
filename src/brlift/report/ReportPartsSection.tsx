@@ -89,9 +89,9 @@ export function ReportPartsSection({ report, onChange }: Props) {
               updatePart(index, { kind: kind as Part["kind"] })
             }
           />
-          <Text style={{ color: theme.textMuted }}>
-            Códigos anteriores: {part.codeHistory.join(", ") || "Nenhum"}
-          </Text>
+          {!!part.codeHistory.length && <Text style={{ color: theme.textMuted }}>
+            Códigos anteriores: {part.codeHistory.join(", ")}
+          </Text>}
           <AppButton
             variant="ghost"
             onPress={() =>

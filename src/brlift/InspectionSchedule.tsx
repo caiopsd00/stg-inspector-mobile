@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { dayTotals, formatDuration, newDay, type Day } from "@/contracts/domain";
+import { dayTotals, formatDuration, hasDayData, newDay, type Day } from "@/contracts/domain";
 import type { Inspection } from "@/features/inspections/domain/types";
 import { useAppTheme } from "@/shared/theme/theme";
 import { AppButton } from "@/shared/components/AppButton";
@@ -23,8 +23,8 @@ export function InspectionSchedule({ inspection, onChange }: { inspection: Inspe
   return <View style={{ gap: 12 }}>
     <Text style={{ color: theme.textMuted, fontSize: 12 }}>{technician ? `Técnico: ${technician.name}` : "Selecione o técnico em Identificação."}</Text>
     {days.map((day, i) => {
-      let summary = "Dia sem dados operacionais";
-      try { const t = dayTotals(day); summary = `${formatDuration(t.work)} trabalho · ${formatDuration(t.travel)} deslocamento · ${t.km} km`; } catch (error) { summary = (error as Error).message; }
+      let summary = "Dia sem dados operacionais: não será contabilizado.";
+      try { if (hasDayData(day)) { const t = dayTotals(day); summary = `${formatDuration(t.work)} de trabalho · ${formatDuration(t.travel)} de deslocamento · ${t.km} km`; } } catch (error) { summary = (error as Error).message; }
       return <ReportFold key={day.id} id={day.id} nested title={`Dia ${i + 1}`} hint={calendarDayLabel(day.date)}>
         <DateField label="Data do dia" errorKey={`day.${day.id}.date`} value={day.date} onChange={(date) => update(day.id, { date })} />
         <Field label="Observações do dia" multiline value={day.notes || ""} onChange={(notes) => update(day.id, { notes })} />

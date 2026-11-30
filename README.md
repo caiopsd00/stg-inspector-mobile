@@ -295,10 +295,22 @@ versão com esse suporte é a 1.1.0 (build 2); instale-a antes de exigir atualiz
 dos aparelhos. Em cada novo APK, aumente `android.versionCode` em `app.json` e
 mantenha o pacote Android e a chave de assinatura.
 
-O botão de atualização abre o link no navegador. O Android pede confirmação
-para instalar por cima; não desinstale nem limpe os dados. Rascunhos e filas
-continuam no aparelho. Sem conexão, o app usa a última política recebida; se
-nunca recebeu uma, continua disponível offline.
+Até o build 4, o botão abre o link no navegador. A partir do build 5, o
+BR LIFT baixa o APK para o cache privado, verifica pacote, build e assinatura
+e abre o instalador do Android sem passar pela tela de arquivos. Na primeira
+vez, se necessário, autorize o BR LIFT a instalar apps e volte para concluir
+no instalador. Não desinstale nem limpe os dados: instalar por cima mantém
+rascunhos e filas no aparelho. Sem conexão, o app usa a última política
+recebida; se nunca recebeu uma, continua disponível offline.
+
+Para testar no Samsung: instale o APK 1.2.2 (build 5) por cima do anterior.
+Gere o segundo APK com `version: "1.2.3"` e `android.versionCode: 6`, usando
+o mesmo pacote e chave de assinatura. Hospede o build 6 na VPS e publique
+uma política com `latest: 6`, `version: "1.2.3"` e a URL direta do APK (não
+suba o mínimo para 6 antes do teste). Abra o app no build 5, toque em
+**Atualizar agora**, autorize se solicitado e confirme na tela do Android.
+Depois, reabra o app, confira se o aviso sumiu e se os rascunhos continuam
+disponíveis. O fluxo nativo precisa ser testado em APK, não no Expo Go.
 
 A partir do build 4 (1.2.1), uma versão abaixo de `latest` recebe a sugestão
 ao abrir mesmo se houver regras por função. Dispensar a sugestão não libera

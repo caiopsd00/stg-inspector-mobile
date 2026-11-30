@@ -61,28 +61,28 @@ async function launchImagePickerAsync(source: ImageSource) {
     mediaTypes: ['images'],
     quality: 0.8,
     allowsEditing: false,
+    allowsMultipleSelection: true,
+    selectionLimit: 0,
   });
 }
 
-export async function pickAndPersistInspectionImageAsync(inspectionId: string, itemId: string) {
+export async function pickAndPersistInspectionImagesAsync(inspectionId: string, itemId: string) {
   const source = await chooseImageSourceAsync();
 
   if (!source) {
-    return undefined;
+    return [];
   }
 
   const result = await launchImagePickerAsync(source);
 
   if (result.canceled || !result.assets[0]) {
-    return undefined;
+    return [];
   }
 
-  const asset = result.assets[0];
-  const savedImage = await savePickedImageAsync(asset.uri, inspectionId, itemId);
-
-  return {
-    ...savedImage,
-    height: asset.height,
-    width: asset.width,
-  };
+  const images = [];
+  for (const asset of result.assets) {
+    const saved = await savePickedImageAsync(asset.uri, inspectionId, itemId);
+    images.push({ ...saved, height: asset.height, width: asset.width });
+  }
+  return images;
 }

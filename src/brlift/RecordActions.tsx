@@ -8,7 +8,7 @@ import { alert } from '@/shared/components/app-dialog';
 import { useOperations } from './state';
 import { preparePdf, savePreparedPdf, sharePreparedPdf } from './api';
 import { authorizedLocalRecord, saveLocalRecord } from './localRecordActions';
-import { hasRecordConflict, isServerRecordRevision, loadConflictReview, saveAndSendRecord } from './recordSync';
+import { isServerRecordRevision, saveAndSendRecord } from './recordSync';
 import { assertCurrentSession, getSessionScope, sessionIsCurrent } from './session-scope';
 import { inspectionIssues } from './inspectionValidation';
 import { Icon, type IconName } from './home/controls';
@@ -23,46 +23,15 @@ type Props = {
 
 export function RecordActions({ kind, id, disabled, validate, finalize }: Props) {
   const theme = useAppTheme();
-  const [active, setActive] = useState<Action | 'review' | null>(null);
+  const [active, setActive] = useState<Action | null>(null);
   const [notice, setNotice] = useState('');
-  const [conflict, setConflict] = useState(false);
   const pending = useRef(false);
   const reportUpdated = useOperations((state) => kind === 'reports' ? state.reports.find((item) => item.id === id)?.updatedAt : undefined);
   const inspectionUpdated = useInspectionStore((state) => kind === 'inspections' ? state.inspections.find((item) => item.id === id)?.updatedAt : undefined);
   useEffect(() => {
     setNotice('');
-    let cancelled = false;
-    void hasRecordConflict({ kind, id }).then((value) => {
-      if (!cancelled) setConflict(value);
-    }, () => undefined);
-    return () => { cancelled = true; };
   }, [kind, id, reportUpdated, inspectionUpdated]);
   const busy = !!active || disabled;
-
-  async function reviewVersions() {
-    if (pending.current || disabled) return;
-    pending.current = true;
-    setActive('review');
-    Keyboard.dismiss();
-    try {
-      const { remote, scope } = await loadConflictReview({ kind, id });
-      assertCurrentSession(scope);
-      const local = authorizedLocalRecord(kind, id);
-      const describe = (record: Pick<typeof local, 'number' | 'status' | 'updatedAt'>) => {
-        const updated = new Date(record.updatedAt);
-        const when = Number.isFinite(updated.getTime()) ? updated.toLocaleString('pt-BR') : '';
-        return [record.number || 'O.S. sem número', record.status === 'finalized' ? 'Finalizado' : 'Rascunho', when].filter(Boolean).join(' · ');
-      };
-      alert('Duas versões do registro',
-        `Neste aparelho\n${describe(local)}\n\nNo servidor\n${describe(remote)}\n\nNenhuma versão foi substituída. Sua edição continua guardada neste aparelho.`,
-        [{ text: 'Voltar ao formulário', primary: true }]);
-    } catch (error) {
-      alert('Não foi possível consultar a versão online', error instanceof Error ? error.message : 'Tente novamente quando estiver conectado.');
-    } finally {
-      pending.current = false;
-      setActive(null);
-    }
-  }
 
   async function run(action: Action) {
     if (pending.current || disabled) return;
@@ -74,18 +43,7 @@ export function RecordActions({ kind, id, disabled, validate, finalize }: Props)
     const session = getSessionScope();
     try {
       authorizedLocalRecord(kind, id);
-      if (action !== 'save') {
-        const blocked = await hasRecordConflict({ kind, id });
-        assertCurrentSession(session);
-        if (blocked) {
-          setConflict(true);
-          setNotice('Há uma versão mais recente no servidor.');
-          return;
-        }
-        // The existing server version already has its own validation at the
-        // document endpoint. Do not resubmit signed evidence just to print it.
-        if (!(action === 'pdf' && isServerRecordRevision(authorizedLocalRecord(kind, id))) && !validate()) return;
-      }
+      if (action === 'finish' && !validate()) return;
       if (action === 'finish') await finalize();
       assertCurrentSession(session);
       const snapshot = authorizedLocalRecord(kind, id);
@@ -96,9 +54,7 @@ export function RecordActions({ kind, id, disabled, validate, finalize }: Props)
         return saveAndSendRecord(snapshot, { saveIntent: action === 'finish' ? 'finalize' : snapshot.status === 'draft' ? 'draft' : 'save' });
       };
       const delivery = await getDelivery();
-      const blocked = await hasRecordConflict({ kind, id }).catch(() => false);
       assertCurrentSession(session);
-      setConflict(blocked);
       const state = useOperations.getState();
       const record = kind === 'reports' ? state.reports.find((item) => item.id === id) : state.inspectionMeta[id];
       if (delivery.sent && record?.accessRevoked) {
@@ -154,11 +110,6 @@ export function RecordActions({ kind, id, disabled, validate, finalize }: Props)
   return <View style={[styles.footer, { backgroundColor: theme.surface, borderTopColor: theme.primary }]}>
     <View style={styles.inner}>
       {!!notice && !active && <Text accessibilityLiveRegion="polite" style={{ color: theme.textMuted, fontSize: 12, paddingBottom: 8 }}>{notice}</Text>}
-      {conflict && <Pressable accessibilityRole="button" disabled={busy} onPress={() => void reviewVersions()}
-        style={styles.review}>
-        {active === 'review' ? <ActivityIndicator size="small" color={theme.brandText} /> : <Icon name="git-compare-outline" size={17} color={theme.brandText} />}
-        <Text style={{ color: theme.brandText, fontSize: 13, fontWeight: '700' }}>Revisar versões</Text>
-      </Pressable>}
       <View style={styles.buttons}>{actions.map(({ action, icon, label, primary }) => {
         const color = primary ? theme.primaryText : theme.text;
         return <Pressable key={action} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!busy, busy: active === action }} disabled={busy} onPress={() => void run(action)}

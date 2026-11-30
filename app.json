@@ -2,7 +2,7 @@
   "expo": {
     "name": "BR LIFT",
     "slug": "brlift",
-    "version": "1.2.1",
+    "version": "1.0.1",
     "orientation": "default",
     "icon": "./assets/brand/app-icon.png",
     "scheme": "brlift",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.brlift.operacoes",
-      "versionCode": 4,
+      "versionCode": 8,
       "adaptiveIcon": {
         "backgroundColor": "#cae211",
         "foregroundImage": "./assets/brand/adaptive-foreground.png",

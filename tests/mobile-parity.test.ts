@@ -9,6 +9,7 @@ import { catalogActions } from "../src/brlift/catalog-policy";
 import { currentInspectionIdentity } from "../src/brlift/current-identity";
 import { inspectionDocumentLines } from "../src/features/inspections/services/documentSchedule";
 import { createInspection } from "../src/features/inspections/domain/inspectionFactory";
+import { getAdjacentTarget } from "../src/features/inspections/services/progressService";
 import { canSeeInspection, canSeeReport } from "../src/brlift/mobileVisibility";
 import { reportIssues } from "../src/brlift/reportValidation";
 import { withOwnPeriodReading } from "../src/contracts/scheduleDomain";
@@ -23,9 +24,18 @@ describe("paridade das correções com preservação das regras mobile", () => {
   it("datas mostram dia da semana e arquivos usam cliente/OS sem caracteres de caminho", () => {
     expect(calendarDayLabel("2026-11-25")).toContain("quarta-feira");
     expect(calendarDayLabel("2026-11-25")).toContain("25/11/2026");
-    expect(calendarDayLabel("")).toBe("Data não informada");
+    expect(calendarDayLabel("")).toBe("Selecione a data");
     expect(documentFilename("Cliente / Matriz", "OS:1", "pdf")).toBe("Cliente-Matriz-OS-1.pdf");
     expect(documentFilename(null, "", "docx")).toBe("CLIENTE-OS.docx");
+  });
+  it("modo guiado inclui perguntas respondidas apenas quando não filtra pendentes", () => {
+    const inspection = createInspection();
+    const [first, second, third] = inspection.sections[0].items;
+    second.situation = "A";
+    expect(getAdjacentTarget(inspection, first.id, "next", false)?.itemId).toBe(second.id);
+    expect(getAdjacentTarget(inspection, first.id, "next", true)?.itemId).toBe(third.id);
+    expect(getAdjacentTarget(inspection, third.id, "previous", false)?.itemId).toBe(second.id);
+    expect(getAdjacentTarget(inspection, third.id, "previous", true)?.itemId).toBe(first.id);
   });
   it("equipe pode conter somente auxiliares e mantém papel/cobrança ao remover o primeiro", () => {
     const initial = withReportTeam(entry(), [{ technicianId: "a", role: "auxiliary", charged: "Não" }, { technicianId: "b", role: "auxiliary", charged: "Sim" }]);

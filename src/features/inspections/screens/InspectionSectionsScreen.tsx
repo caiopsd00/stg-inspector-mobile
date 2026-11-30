@@ -43,23 +43,24 @@ export function InspectionSectionsScreen() {
     <FormValidation issues={issues} onFieldFinished={() => undefined}>
       <MobileAccordion active={active} onChange={setActive}>
         <InspectionStorageNotice />
-        <FormHeader eyebrow="Inspeção técnica" title={inspection.documentFields['000'] ? `Inspeção ${inspection.documentFields['000']}` : 'Nova inspeção'} description="Identificação, cronograma, checklist e assinaturas." />
+        <FormHeader eyebrow="Inspeção técnica" title={inspection.documentFields['000'] ? `Inspeção técnica ${inspection.documentFields['000']}` : 'Inspeção técnica'} />
         <FormPanel><Field label="O.S. OMIE" errorKey="000" value={inspection.documentFields['000'] || ''} onChange={(value) => useInspectionStore.getState().updateDocumentField(inspection.id, '000', value)} /></FormPanel>
         {inspectionSectionTitles.map(([id, title]) => <ReportFold key={id} id={id} title={title} errors={issues.filter((issue) => issue.section === id).length} status={allIssues.some((issue) => issue.section === id) ? 'pending' : 'complete'}>
           {id === 'A' ? <InspectionIdentificationSection inspection={inspection} /> : id === 'schedule' ? <InspectionSchedule inspection={inspection} onChange={(patch) => {
             const latest = useInspectionStore.getState().inspections.find((item) => item.id === inspection.id)!;
             useInspectionStore.getState().replaceInspection({ ...latest, ...patch, updatedAt: new Date().toISOString() });
-          }} /> : id === 'B' ? <InspectionChecklist inspection={inspection} /> : <InspectionFinalizationSection inspection={inspection} />}
+          }} /> : id === 'B' ? <InspectionChecklist inspection={inspection} showIssues={validate && active[0] === "B"} /> : <InspectionFinalizationSection inspection={inspection} />}
         </ReportFold>)}
       </MobileAccordion>
     </FormValidation>
   </Screen>;
 }
 
-function InspectionChecklist({ inspection }: { inspection: Inspection }) {
+function InspectionChecklist({ inspection, showIssues }: { inspection: Inspection; showIssues: boolean }) {
   const theme = useAppTheme();
   const accordion = useMobileAccordion()!;
-  const [mode, setMode] = useState('');
+  const [choice, setMode] = useState('');
+  const mode = choice || (showIssues ? 'list' : '');
   const [query, setQuery] = useState('');
   const pendingOnly = useInspectionStore((state) => !!state.pendingOnlyByInspection[inspection.id]);
   const progress = getInspectionProgress(inspection);
@@ -68,11 +69,9 @@ function InspectionChecklist({ inspection }: { inspection: Inspection }) {
   const sections = inspection.sections.map((section) => ({ section, items: section.items.filter((item) => (!pendingOnly || !isItemComplete(item)) && (!normalized || normalize(`${item.code} ${item.name}`).includes(normalized))) })).filter((section) => section.items.length);
   function guided() {
     setMode('list');
-    const pending = getFirstPendingTarget(inspection);
-    const firstSection = inspection.sections[0];
-    const target = pending || (firstSection?.items[0] ? { sectionId: firstSection.id, itemId: firstSection.items[0].id } : undefined);
+    const firstSection = inspection.sections.find((section) => section.items.length);
+    const target = pendingOnly ? getFirstPendingTarget(inspection) : (firstSection ? { sectionId: firstSection.id, itemId: firstSection.items[0].id } : undefined);
     if (!target) return;
-    if (!pending && pendingOnly) useInspectionStore.getState().setPendingOnly(inspection.id, false);
     router.push({ pathname: '/inspections/[inspectionId]/sections/[sectionId]/items/[itemId]', params: { inspectionId: inspection.id, guided: '1', ...target } });
   }
   return <>
@@ -82,7 +81,7 @@ function InspectionChecklist({ inspection }: { inspection: Inspection }) {
     <Choice label="Como você prefere preencher o checklist?" inline value={mode} options={[{ value: 'list', label: 'Modo lista' }, { value: 'guided', label: 'Pergunta a pergunta' }]} onChange={(value) => { if (value === 'guided') guided(); else setMode(value); }} />
     {!mode && <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 19 }}>Escolha um modo. Você pode alternar entre eles a qualquer momento.</Text>}
     {mode === 'list' && <>
-      <Field label="Buscar item" value={query} onChange={setQuery} />
+      <Field label="Buscar item" value={query} onChange={(value) => setQuery(value.toUpperCase())} />
       <Text style={{ color: theme.textMuted, fontSize: 12, lineHeight: 19 }}>A — Em conformidade · B — Programar manutenção · C — Falha crítica · D — Não se aplica</Text>
       {!sections.length && <Text style={{ color: theme.textMuted }}>Nenhum item encontrado.</Text>}
       {sections.map(({ section, items }) => <ReportFold key={section.id} nested id={section.id} title={section.name} status={getSectionProgress(section).percent === 100 ? 'complete' : 'pending'}>

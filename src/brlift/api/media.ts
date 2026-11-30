@@ -123,17 +123,26 @@ export async function localizeMedia(value: unknown, recordId: string, scope: Ses
     const name = typeof value.name === "string" ? value.name : "";
     const extension = name.endsWith(".png") ? "png" : "jpg";
     const target = dir + (typeof value.id === "string" ? value.id : createId("media")) + "." + extension;
-    const response = await FileSystem.downloadAsync(
-      API.replace(/\/api$/, "") + value.uri,
-      target,
-      { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders(), ...androidUpdateHeaders() } },
-    );
-    if (response.status !== 200) {
-      if (response.status === 426) requestMobileUpdateCheck();
-      throw Error("Não foi possível baixar todas as imagens. Tente novamente.");
+    // Uploaded file IDs are immutable; keep the offline copy between refreshes.
+    const cached = await FileSystem.getInfoAsync(target).catch(() => null);
+    if (cached?.exists && !cached.isDirectory && cached.size > 0) return { ...value, uri: target };
+    const partial = target + "." + createId("part") + ".part";
+    try {
+      const response = await FileSystem.downloadAsync(
+        API.replace(/\/api$/, "") + value.uri,
+        partial,
+        { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders(), ...androidUpdateHeaders() } },
+      );
+      if (response.status !== 200) {
+        if (response.status === 426) requestMobileUpdateCheck();
+        throw Error("Não foi possível baixar todas as imagens. Tente novamente.");
+      }
+      assertCurrentSession(scope);
+      await FileSystem.moveAsync({ from: partial, to: target });
+      return { ...value, uri: target };
+    } finally {
+      await FileSystem.deleteAsync(partial, { idempotent: true }).catch(() => undefined);
     }
-    assertCurrentSession(scope);
-    return { ...value, uri: target };
   }
 
   const result: Record<string, unknown> = {};

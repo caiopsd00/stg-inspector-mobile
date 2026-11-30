@@ -56,22 +56,24 @@ describe("apresentação da lista mobile", () => {
     expect(reportListItems([report("r", { clientId: null, technicianId: null })], [])[0]).toMatchObject({ client: "Cliente não informado", team: "Equipe não definida" });
   });
   it("combina busca, período inclusivo, cliente e qualquer profissional da equipe", () => {
-    const sameDay = withReportTeam(report("same-day", { updatedAt: "2026-12-01T23:00:00Z" }), [
+    const sameDay = withReportTeam(report("same-day", { updatedAt: "2026-11-26T02:30:00Z", payload: { ...newReport(), observations: "Vazamento hidráulico no estabilizador" } }), [
       { technicianId: "t", role: "technician" },
       { technicianId: "aux", role: "auxiliary" },
     ]);
-    const entries = [sameDay, { ...sameDay, id: "previous", date: "2026-11-24" },
-      { ...sameDay, id: "no-date", date: "" }, { ...sameDay, id: "other-client", clientId: "c2" }, report("other-team")];
+    const entries = [sameDay, { ...sameDay, id: "previous", updatedAt: "2026-11-24T12:00:00Z" },
+      { ...sameDay, id: "no-date", updatedAt: "" }, { ...sameDay, id: "other-client", clientId: "c2" }, report("other-team")];
     const items = reportListItems(entries, catalog);
     const filters = { ...emptyListFilters(), from: "2026-11-25", to: "2026-11-25", clientId: "c", technicianId: "aux" };
     expect(filterRecords(items, "2026001", filters).map((item) => item.id)).toEqual(["same-day"]);
+    expect(filterRecords(items, "hidraulico estabilizador", filters).map((item) => item.id)).toEqual(["same-day"]);
     expect(activeListFilterCount(filters)).toBe(3);
     expect(filterRecords(items, "", { ...emptyListFilters(), from: "2026-11-24", to: "" })).toHaveLength(4);
   });
-  it("filtra inspeções pelo executor e pela data do registro, não pelo aprovador nem pela data de edição", () => {
+  it("filtra inspeções pelo executor e pela data de atualização, não pelo aprovador", () => {
     const inspection = { ...createInspection(), approvedByTechnicianId: "reviewer", updatedAt: "2026-12-15T00:00:00Z" };
     const entries = inspectionListItems([inspection], { [inspection.id]: { technicianId: "t", date: "2026-11-25", version: 3 } }, catalog);
-    expect(filterRecords(entries, "", { ...emptyListFilters(), to: "2026-11-25", technicianId: "t" })).toHaveLength(1);
+    expect(filterRecords(entries, "", { ...emptyListFilters(), to: "2026-11-25", technicianId: "t" })).toHaveLength(0);
+    expect(filterRecords(entries, "", { ...emptyListFilters(), to: "2026-12-14", technicianId: "t" })).toHaveLength(1);
     expect(filterRecords(entries, "", { ...emptyListFilters(), technicianId: "reviewer" })).toHaveLength(0);
   });
 });

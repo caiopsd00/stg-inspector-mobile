@@ -22,10 +22,10 @@ export function ReportReasonsSection({ recordId, report, onChange }: Props) {
       const changeService = (patch: Partial<Service>) =>
         changeReason(index, { services: [{ ...service, ...patch }] });
       return <ReportFold key={reason.id} id={reason.id} nested title={`Motivo ${index + 1}`}>
-        <Field label="Descrição do motivo" multiline errorKey={`reason.${reason.id}`} value={reason.description} onChange={(description) => changeReason(index, { description })} />
-        <Field label="Serviço realizado" multiline errorKey={`service.${service.id}`} value={service.description} onChange={(description) => changeService({ description })} />
-        <Field label="Observações do serviço" multiline value={service.notes} onChange={(notes) => changeService({ notes })} />
-        <Field label="Pendências / próximos passos deste motivo" multiline value={reason.pending} onChange={(pending) => changeReason(index, { pending })} />
+        <Field label="Descrição do motivo" multiline preserveCase errorKey={`reason.${reason.id}`} value={reason.description} onChange={(description) => changeReason(index, { description })} />
+        <Field label="Serviço realizado" multiline preserveCase errorKey={`service.${service.id}`} value={service.description} onChange={(description) => changeService({ description })} />
+        <Field label="Observações do serviço" multiline preserveCase value={service.notes} onChange={(notes) => changeService({ notes })} />
+        <Field label="Pendências / próximos passos deste motivo" multiline preserveCase value={reason.pending} onChange={(pending) => changeReason(index, { pending })} />
         <Choice label="Serviço concluído?" errorKey={`service.${service.id}.completed`} value={service.completed || ""} inline options={[{ value: "Sim", label: "Sim" }, { value: "Não", label: "Não" }]} onChange={(completed) => changeService({ completed: completed as Service["completed"] })} />
         <Photos recordId={recordId} items={service.photos} onChange={(photos) => changeService({ photos })} />
         <ErrorText fieldKey={`services.${reason.id}`} />

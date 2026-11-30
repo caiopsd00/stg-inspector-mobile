@@ -1,49 +1,105 @@
 import { useRef, useState } from "react";
-import { Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useAppTheme } from "@/shared/theme/theme";
+import { AppButton } from "@/shared/components/AppButton";
 import { ErrorText, useFieldError, useFormValidation } from "./FormValidation";
 import { useFormScrollTarget } from "@/shared/components/AlignedScrollView";
 
+const row = 44;
+const hours = Array.from({ length: 12 }, (_, index) => index + 1);
+const minutes = Array.from({ length: 60 }, (_, index) => index);
+
+function Wheel({ label, values, selected, onChange }: {
+  label: string; values: number[]; selected: number; onChange: (value: number) => void;
+}) {
+  const theme = useAppTheme();
+  const offset = useRef({ x: 0, y: values.indexOf(selected) * row });
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const select = (offset: number) => {
+    const index = Math.min(values.length - 1, Math.max(0, Math.round(offset / row)));
+    onChange(values[index]);
+  };
+  return <View style={{ flex: 1 }}>
+    <Text style={{ color: theme.textMuted, textAlign: "center", marginBottom: 6 }}>{label}</Text>
+    <View style={{ height: row * 3 }}>
+      <View pointerEvents="none" style={[styles.selection, { backgroundColor: theme.brandTint }]} />
+      <ScrollView ref={scroll} accessible accessibilityLabel={label} accessibilityRole="adjustable"
+        accessibilityValue={{ text: String(selected).padStart(2, "0") }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          const index = values.indexOf(selected) + (nativeEvent.actionName === "increment" ? 1 : -1);
+          if (index < 0 || index >= values.length) return;
+          scroll.current?.scrollTo({ y: index * row, animated: true });
+        }} showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingVertical: row }} contentOffset={offset.current}
+        snapToInterval={row} decelerationRate="fast" scrollEventThrottle={16}
+        onScroll={(event) => select(event.nativeEvent.contentOffset.y)}>
+        {values.map((number) => <View key={number} style={styles.row}>
+          <Text style={{ color: number === selected ? theme.brandText : theme.textMuted, fontSize: 24, fontVariant: ["tabular-nums"] }}>
+            {String(number).padStart(2, "0")}
+          </Text>
+        </View>)}
+      </ScrollView>
+    </View>
+  </View>;
+}
+
 export function TimeField({ label, value, onChange, errorKey }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  errorKey?: string;
+  label: string; value: string; onChange: (value: string) => void; errorKey?: string;
 }) {
   const theme = useAppTheme();
   const target = useFormScrollTarget();
   const error = useFieldError(errorKey);
   const { onFieldFinished } = useFormValidation();
   const [open, setOpen] = useState(false);
-  const minuteRef = useRef<TextInputInstance>(null);
-  const [hour = "", minute = ""] = value.split(":");
-  const setTime = (nextHour: string, nextMinute: string) => onChange(`${nextHour}:${nextMinute}`);
-  const pick = (part: "hour" | "minute", next: string) => {
-    setTime(part === "hour" ? next : hour, part === "minute" ? next : minute);
-    if (part === "minute") {
-      setOpen(false);
-      setTimeout(onFieldFinished, 0);
-    }
+  const [hour, setHour] = useState(12);
+  const [minute, setMinute] = useState(0);
+  const [pm, setPm] = useState(false);
+  const finish = (next: string) => {
+    onChange(next);
+    setOpen(false);
+    onFieldFinished();
   };
+  const time = () => String(hour % 12 + (pm ? 12 : 0)).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
   return <View ref={target.ref} collapsable={false} testID={`scroll-field-${label}`} style={{ gap: 6, marginVertical: 7 }}>
     <Text style={{ color: theme.text, fontWeight: "600", fontSize: 13 }}>{label}</Text>
-    <Pressable accessibilityLabel={`Selecionar horário: ${label}`} onPress={() => { target.align(); setOpen(true); }} style={{ flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: theme.input, borderWidth: 1, borderColor: error ? theme.danger : theme.border, borderRadius: 12, paddingHorizontal: 12 }}>
-      <TextInput accessibilityLabel={`${label}: hora`} value={hour} keyboardType="number-pad" selectTextOnFocus maxLength={2} placeholder="HH" placeholderTextColor={theme.textMuted} onPressIn={target.align} onPointerDown={target.align} onFocus={() => { target.align(); setOpen(true); }} onBlur={onFieldFinished} onChangeText={(text) => { const next = text.replace(/\D/g, ""); setTime(next, minute); if (next.length === 2) minuteRef.current?.focus(); }} style={{ color: theme.text, fontSize: 17, minHeight: 48, width: 40, textAlign: "center" }} />
-      <Text style={{ color: theme.text }}>:</Text>
-      <TextInput ref={minuteRef} accessibilityLabel={`${label}: minuto`} value={minute} keyboardType="number-pad" selectTextOnFocus maxLength={2} placeholder="MM" placeholderTextColor={theme.textMuted} onPressIn={target.align} onPointerDown={target.align} onFocus={() => { target.align(); setOpen(true); }} onBlur={onFieldFinished} onChangeText={(text) => setTime(hour, text.replace(/\D/g, ""))} style={{ color: theme.text, fontSize: 17, minHeight: 48, width: 40, textAlign: "center" }} />
-      <Text style={{ color: theme.text, marginLeft: "auto" }}>◷</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Selecionar horário: ${label}`} onPress={() => {
+      target.align();
+      const [h, m] = value.split(":").map(Number);
+      const validHour = Number.isInteger(h) && h >= 0 && h < 24 ? h : 0;
+      setHour(validHour % 12 || 12);
+      setPm(validHour >= 12);
+      setMinute(Number.isInteger(m) && m >= 0 && m < 60 ? m : 0);
+      setOpen(true);
+    }} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 48, backgroundColor: theme.input, borderWidth: 1, borderColor: error ? theme.danger : theme.border, borderRadius: 12, paddingHorizontal: 12 }}>
+      <Text style={{ color: value ? theme.text : theme.textMuted, fontSize: 17 }}>{value || "HH:MM"}</Text>
+      <Text style={{ color: theme.text }}>◷</Text>
     </Pressable>
     <ErrorText fieldKey={errorKey} />
-    {open && <View style={{ gap: 8, backgroundColor: theme.surfaceAlt, borderRadius: 8, padding: 10 }}>
-      <Text style={{ color: theme.text, fontWeight: "700" }}>Hora</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-        {Array.from({ length: 24 }, (_, index) => String(index).padStart(2, "0")).map((option) => <Pressable key={option} accessibilityRole="button" onPress={() => pick("hour", option)} style={{ borderRadius: 5, padding: 8, minWidth: 43, alignItems: "center", backgroundColor: hour === option ? theme.primary : theme.surface }}><Text style={{ color: hour === option ? theme.primaryText : theme.text }}>{option}</Text></Pressable>)}
+    {open && <Modal transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+      <View style={styles.overlay}>
+        <View accessibilityViewIsModal style={{ width: "100%", maxWidth: 420, backgroundColor: theme.surface, padding: 16, borderRadius: 16, gap: 12 }}>
+          <Text style={{ color: theme.text, fontSize: 17, fontWeight: "700" }}>{label}</Text>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <Wheel label="Hora" values={hours} selected={hour} onChange={setHour} />
+            <Wheel label="Minuto" values={minutes} selected={minute} onChange={setMinute} />
+          </View>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <AppButton style={{ flex: 1 }} variant={pm ? "secondary" : "primary"} onPress={() => setPm(false)}>AM</AppButton>
+            <AppButton style={{ flex: 1 }} variant={pm ? "primary" : "secondary"} onPress={() => setPm(true)}>PM</AppButton>
+          </View>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <AppButton style={{ flex: 1 }} variant="secondary" onPress={() => finish("")}>Limpar</AppButton>
+            <AppButton style={{ flex: 1 }} onPress={() => finish(time())}>Fechar</AppButton>
+          </View>
+        </View>
       </View>
-      <Text style={{ color: theme.text, fontWeight: "700" }}>Minuto (ou digite acima)</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
-        {Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, "0")).map((option) => <Pressable key={option} accessibilityRole="button" onPress={() => pick("minute", option)} style={{ borderRadius: 5, padding: 8, minWidth: 43, alignItems: "center", backgroundColor: minute === option ? theme.primary : theme.surface }}><Text style={{ color: minute === option ? theme.primaryText : theme.text }}>{option}</Text></Pressable>)}
-      </View>
-      <Pressable accessibilityRole="button" onPress={() => { setOpen(false); onFieldFinished(); }} style={{ padding: 8, alignItems: "center" }}><Text style={{ color: theme.text }}>Fechar seletor</Text></Pressable>
-    </View>}
+    </Modal>}
   </View>;
 }
+
+const styles = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: "center", alignItems: "center", padding: 18, backgroundColor: "#0008" },
+  selection: { position: "absolute", top: row, height: row, width: "100%", borderRadius: 8 },
+  row: { height: row, alignItems: "center", justifyContent: "center" },
+});

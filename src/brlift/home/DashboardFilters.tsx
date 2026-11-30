@@ -41,7 +41,7 @@ export function DashboardFilters({ query, onQuery, filters, onChange, showTechni
     <View style={styles.row}>
       <View style={[styles.search, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <Icon name="search-outline" size={19} color={theme.textMuted} />
-        <TextInput accessibilityLabel="Buscar registros" placeholder="Número, cliente ou técnico"
+        <TextInput accessibilityLabel="Buscar nos registros" placeholder="Buscar nos registros"
           placeholderTextColor={theme.textMuted} value={query} onChangeText={onQuery} autoCapitalize="none"
           autoCorrect={false} returnKeyType="search" onSubmitEditing={Keyboard.dismiss}
           style={{ color: theme.text, flex: 1, minWidth: 0, fontSize: 14, paddingVertical: 14 }} />

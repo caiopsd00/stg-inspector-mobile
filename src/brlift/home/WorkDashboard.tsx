@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, RefreshControl, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { canAdminister, type Kind } from "@/contracts/domain";
@@ -13,11 +13,11 @@ import { RecordCard } from "./RecordCard";
 
 type Props = {
   user: SessionUser; tab: Kind; items: RecordListItem[]; counts: Record<Kind, number>; busy: boolean; refreshing: boolean;
-  notice: string; activityLabel: string; storageError: string | null; onDismissNotice: () => void; onTab: (tab: Kind) => void; onRefresh: () => void;
+  notice: string; activityLabel: string; storageError: string | null; onDismissNotice: () => void; onTab: (tab: Kind) => void; onRefresh: () => void; onFilterActivity: () => void;
   onCatalog: () => void; onProfile: () => void; onLogout: () => void; onCreate: () => void; onOpen: (item: RecordListItem) => void;
 };
 
-export function WorkDashboard({ user, tab, items, counts, busy, refreshing, notice, activityLabel, storageError, onDismissNotice, onTab, onRefresh, onCatalog, onProfile, onLogout, onCreate, onOpen }: Props) {
+export function WorkDashboard({ user, tab, items, counts, busy, refreshing, notice, activityLabel, storageError, onDismissNotice, onTab, onRefresh, onFilterActivity, onCatalog, onProfile, onLogout, onCreate, onOpen }: Props) {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -28,6 +28,10 @@ export function WorkDashboard({ user, tab, items, counts, busy, refreshing, noti
   const effectiveFilter = useMemo(() => showTechnician ? filter : { ...filter, technicianId: "" }, [filter, showTechnician]);
   const filtered = useMemo(() => filterRecords(items, query, effectiveFilter), [items, query, effectiveFilter]);
   const isFiltered = !!query.trim() || activeListFilterCount(effectiveFilter) > 0;
+  useEffect(() => {
+    const timer = setTimeout(onFilterActivity, 450);
+    return () => clearTimeout(timer);
+  }, [query, filter, tab, onFilterActivity]);
   const gutter = width < 360 ? 12 : 20;
   const chooseTab = (next: Kind) => { if (next !== tab) { setQuery(""); setFilter(emptyListFilters()); } onTab(next); };
   return <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: theme.background }}>
