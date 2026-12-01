@@ -24,15 +24,15 @@ private class InstallerUnavailable : CodedException("O instalador do Android nã
 
 @Suppress("DEPRECATION")
 class BrliftApkUpdateModule : Module() {
-  @Volatile private var verifiedBuild: Int? = null
+  @Volatile private var verifiedMinimumBuild: Int? = null
 
   override fun definition() = ModuleDefinition {
     Name("BrliftApkUpdate")
 
-    AsyncFunction("validateApkAsync") { expectedBuild: Int ->
-      verifiedBuild = null
+    AsyncFunction("validateApkAsync") { minimumBuild: Int ->
+      verifiedMinimumBuild = null
       val context = checkNotNull(appContext.reactContext)
-      val apk = updateFile(context, expectedBuild)
+      val apk = updateFile(context, minimumBuild)
       val pm = context.packageManager
       val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
         PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
@@ -40,22 +40,25 @@ class BrliftApkUpdateModule : Module() {
       val installed = pm.getPackageInfo(context.packageName, flags)
       val currentSigners = signers(installed)
       if (archive == null || archive.packageName != installed.packageName ||
-        PackageInfoCompat.getLongVersionCode(archive) != expectedBuild.toLong() ||
-        expectedBuild.toLong() <= PackageInfoCompat.getLongVersionCode(installed) ||
+        !canInstallApkBuild(
+          archiveBuild = PackageInfoCompat.getLongVersionCode(archive),
+          installedBuild = PackageInfoCompat.getLongVersionCode(installed),
+          minimumBuild = minimumBuild,
+        ) ||
         currentSigners.isEmpty() || signers(archive) != currentSigners) {
         throw InvalidUpdate()
       }
-      verifiedBuild = expectedBuild
+      verifiedMinimumBuild = minimumBuild
     }
 
-    AsyncFunction("openInstallerAsync") { expectedBuild: Int ->
+    AsyncFunction("openInstallerAsync") { minimumBuild: Int ->
       val activity = appContext.throwingActivity
       val pm = activity.packageManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !pm.canRequestPackageInstalls()) {
         return@AsyncFunction "permission"
       }
-      val apk = updateFile(activity, expectedBuild)
-      if (verifiedBuild != expectedBuild || !apk.isFile) throw InvalidUpdate()
+      val apk = updateFile(activity, minimumBuild)
+      if (verifiedMinimumBuild != minimumBuild || !apk.isFile) throw InvalidUpdate()
       val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.brlift.apkupdate", apk)
       // Use the OS install action, not a generic file viewer or chooser.
       val intent = Intent(Intent.ACTION_INSTALL_PACKAGE, uri).apply {
@@ -78,7 +81,8 @@ class BrliftApkUpdateModule : Module() {
   }
 
   private fun updateFile(context: Context, build: Int): File {
-    if (build !in 1..2_100_000_000) throw InvalidUpdate()
+    if (build !in 1..MAX_APK_BUILD) throw InvalidUpdate()
+    // The cache filename is keyed by the requested floor, not the APK's version.
     return File(context.cacheDir, "brlift-apk-update/build-$build.apk")
   }
 

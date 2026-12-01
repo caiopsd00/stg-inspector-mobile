@@ -303,6 +303,14 @@ no instalador. Não desinstale nem limpe os dados: instalar por cima mantém
 rascunhos e filas no aparelho. Sem conexão, o app usa a última política
 recebida; se nunca recebeu uma, continua disponível offline.
 
+Na versão com o instalador atualizado, o APK precisa ter o mesmo pacote e
+assinatura, ser mais novo que o instalado e ter um build igual ou superior ao
+`latest` que a API informou. Assim, a URL pode ser fixa (por exemplo,
+`/updates/brlift.apk`) e servir só o APK mais recente. Publique o arquivo
+completo antes de anunciar o novo build na política. Builds já distribuídos
+com a validação exata precisam receber um APK que corresponda ao `latest`
+durante a transição.
+
 Para testar no Samsung: instale o APK 1.2.2 (build 5) por cima do anterior.
 Gere o segundo APK com `version: "1.2.3"` e `android.versionCode: 6`, usando
 o mesmo pacote e chave de assinatura. Hospede o build 6 na VPS e publique

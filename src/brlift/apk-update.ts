@@ -3,8 +3,8 @@ import * as FileSystem from "expo-file-system/legacy";
 import { isAndroidBuild, isUpdateDownload, type UpdatePolicy } from "./mobile-update-policy";
 
 type ApkInstaller = {
-  validateApkAsync(build: number): Promise<void>;
-  openInstallerAsync(build: number): Promise<"permission" | "opened">;
+  validateApkAsync(minimumBuild: number): Promise<void>;
+  openInstallerAsync(minimumBuild: number): Promise<"permission" | "opened">;
   openInstallSettingsAsync(): Promise<void>;
 };
 
@@ -40,7 +40,7 @@ export async function downloadApk(release: ApkRelease, onProgress: (percent: num
     const result = await request.downloadAsync();
     if (result?.status !== 200) throw Error("Não foi possível baixar a atualização. Confira sua conexão e tente novamente.");
     await FileSystem.moveAsync({ from: partial, to: path });
-    // Verify the package, version and signer before handing the file to Android.
+    // `latest` is the download's floor. The native installer also checks package and signer.
     await installer.validateApkAsync(release.latest);
   } catch (error) {
     await clear().catch(() => undefined);
