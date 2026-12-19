@@ -46,10 +46,17 @@ export const documentFields: TemplateDocumentField[] = [
   { key: "165", label: "Inspeção aprovada por" },
 ];
 
-export function normalizeInspectionResult(value: string): 'Aprovada' | 'Rejeitada' | '' {
-  if (['Aprovada', 'Aprovado', 'Aprovado com recomendações'].includes(value)) return 'Aprovada';
-  if (['Rejeitada', 'Não aprovado'].includes(value)) return 'Rejeitada';
-  return '';
+export function normalizeInspectionResult(
+  value: string,
+): "Aprovada" | "Rejeitada" | "" {
+  if (
+    value === "Aprovada" ||
+    value === "Aprovado" ||
+    value === "Aprovado com recomendações"
+  )
+    return "Aprovada";
+  if (value === "Rejeitada" || value === "Não aprovado") return "Rejeitada";
+  return "";
 }
 
 export const documentImageSlots: TemplateImageSlot[] = [

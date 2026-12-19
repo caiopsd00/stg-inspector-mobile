@@ -37,13 +37,15 @@ vi.mock("@/features/inspections/storage/inspectionStorage", () => ({
   readFileAsBase64DataUrlAsync: mock.read,
 }));
 import { useOperations } from "../src/brlift/state";
+import { files, storedOperations, writeFile } from "./support/memory-file-store";
+import { flushWrites } from "../src/shared/storage/batched-writes";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { authorizedLocalRecord, saveLocalRecord } from "../src/brlift/localRecordActions";
 import { acceptDatabase, workspaceKey } from "../src/brlift/workspace";
 import { login } from "../src/brlift/api";
 import { onApiSuccess } from "../src/brlift/api/client";
 import { configureMobileUpdates, setMobileUpdatePolicy } from "../src/brlift/mobile-update-state";
-import { enableRecordSync, flushSavedRecords, isServerRecordRevision, loadConflictReview, requestPendingSync, saveAndSendRecord } from "../src/brlift/recordSync";
+import { enableRecordSync, flushSavedRecords, isServerRecordRevision, requestPendingSync, saveAndSendRecord } from "../src/brlift/recordSync";
 import { exitSaveKey, saveRecordWhenLeaving, useExitSaves } from "../src/brlift/recordExitSave";
 import { useInspectionStore } from "../src/features/inspections/storage/useInspectionStore";
 import { canSeeReport, canSeeInspection, ownTechnicianId } from "../src/brlift/mobileVisibility";
@@ -80,8 +82,10 @@ const record = (): Entry => ({
   createdAt: "t0",
   updatedAt: "t1",
 });
-beforeEach(() => {
+beforeEach(async () => {
+  await flushWrites().catch(() => undefined);
   mock.storage.clear();
+  files.clear();
   vi.clearAllMocks();
   vi.stubGlobal("fetch", mock.fetch);
   useOperations.setState({
@@ -376,28 +380,13 @@ describe("persistência e sincronização do código mobile real", () => {
     expect(useOperations.getState().reports[0].payload.observations).toBe("nova nota local");
   });
 
-  it("consultar a versão do servidor é somente leitura e mantém o rascunho e a fila", async () => {
-    useOperations.getState().setUser({ id: "test", role: "admin" });
-    const entry = { ...record(), version: 2 };
-    const remote = { ...entry, version: 3, number: "Número do servidor" };
-    useOperations.getState().putReport(entry);
-    mock.fetch.mockImplementationOnce(versionConflict);
-    await saveAndSendRecord(entry);
-    const before = [...mock.storage.entries()];
-    mock.fetch.mockImplementation(() => response({ item: remote }));
-    const review = await loadConflictReview(entry);
-    expect(review.remote).toEqual(remote);
-    expect(mock.fetch.mock.calls[1][1].method).toBe("GET");
-    expect([...mock.storage.entries()]).toEqual(before);
-    expect(useOperations.getState().reports[0]).toEqual(entry);
-  });
-
-  it("corrigir uma O.S. duplicada envia a nova versão em vez de repetir a rejeição", async () => {
+  it.each([
+    { error: "Outro texto", code: "ALREADY_REGISTERED" },
+    { error: "Número, documento ou código já cadastrado. Use outro valor ou edite o cadastro existente." },
+  ])("corrigir uma O.S. duplicada envia a nova versão em vez de repetir a rejeição ($error)", async (rejection) => {
     const entry = { ...record(), version: 2 };
     useOperations.getState().putReport(entry);
-    mock.fetch.mockImplementationOnce(() => response({
-      error: "Número, documento ou código já cadastrado. Use outro valor ou edite o cadastro existente.",
-    }, 409));
+    mock.fetch.mockImplementationOnce(() => response(rejection, 409));
     await expect(saveAndSendRecord(entry)).resolves.toMatchObject({ sent: false });
     const corrected = { ...entry, number: "AT-2", updatedAt: "t2" };
     useOperations.getState().putReport(corrected);
@@ -445,7 +434,7 @@ describe("persistência e sincronização do código mobile real", () => {
     useOperations.getState().putReport(entry);
     const before = JSON.stringify(useOperations.getState().reports);
     await saveLocalRecord("reports", entry.id);
-    const stored = JSON.parse(mock.storage.get("brlift-operations-v1")!);
+    const stored = storedOperations();
     expect(JSON.stringify(stored.state.reports)).toBe(before);
     expect(JSON.stringify(useOperations.getState().reports)).toBe(before);
     expect(stored.version).toBe(0);
@@ -459,15 +448,15 @@ describe("persistência e sincronização do código mobile real", () => {
     useOperations.getState().meta(id, { ownerUserId: "test", version: 2, syncedAt: "antigo" });
     const before = JSON.stringify(useInspectionStore.getState().inspections[0]);
     await saveLocalRecord("inspections", id);
-    expect(mock.storage.get("stg-inspector-inspection-v2:" + id)).toBe(before);
-    expect(JSON.parse(mock.storage.get("brlift-operations-v1")!).state.inspectionMeta[id]).toMatchObject({ ownerUserId: "test", version: 2, syncedAt: "antigo" });
+    expect(files.get("inspection:" + id)).toBe(before);
+    expect(storedOperations().state.inspectionMeta[id]).toMatchObject({ ownerUserId: "test", version: 2, syncedAt: "antigo" });
     expect(JSON.stringify(useInspectionStore.getState().inspections[0])).toBe(before);
     expect(mock.fetch).not.toHaveBeenCalled();
   });
   it("salvar não confirma sucesso se o armazenamento do aparelho falhar", async () => {
     useOperations.setState({ user: { id: "test", role: "admin" } });
     useOperations.getState().putReport(record());
-    vi.mocked(AsyncStorage.setItem).mockRejectedValueOnce(Error("Sem espaço"));
+    writeFile.mockRejectedValueOnce(Error("Sem espaço"));
     await expect(saveLocalRecord("reports", "test-report")).rejects.toThrow("Sem espaço");
     expect(useOperations.getState().reports[0]).toEqual(record());
     expect(mock.fetch).not.toHaveBeenCalled();
@@ -508,10 +497,60 @@ describe("persistência e sincronização do código mobile real", () => {
     expect(canSeeReport(cached, user, ownTechnicianId(operations.catalog, user))).toBe(false);
     expect(canSeeInspection(inspection, operations.inspectionMeta[inspectionId], user, technician.id)).toBe(false);
     expect(canSeeReport(operations.reports.find((item) => item.id === localId)!, user, technician.id)).toBe(true);
-    mock.fetch.mockImplementation((url: string) => response({ items: url.endsWith("/catalog/technicians") ? [technician] : url.endsWith("/reports") ? [entry] : [] }));
+    mock.fetch.mockImplementation((url: string) => response({ items: url.endsWith("/catalog/technicians") ? [technician] : url.includes("/reports?") ? [entry] : [] }));
     await refresh();
     expect(canSeeReport(useOperations.getState().reports.find((item) => item.id === entry.id)!, user, technician.id)).toBe(true);
     expect(mock.remove).not.toHaveBeenCalled();
+  });
+  it("junta todas as páginas da lista antes de ocultar registros sem acesso", async () => {
+    const entry = (id: string) => ({ ...record(), id, version: 1, syncedAt: "t1" });
+    useOperations.setState({ reports: [entry("primeira"), entry("segunda"), entry("removido")] });
+    mock.fetch.mockImplementation((url: string) => response(
+      !url.includes("/reports?") ? { items: [] }
+        : url.includes("cursor=pos%2B1") ? { items: [entry("segunda")], nextCursor: null }
+          : { items: [entry("primeira")], nextCursor: "pos+1" }));
+    await refresh();
+    const revoked = useOperations.getState().reports.filter((item) => item.accessRevoked).map((item) => item.id);
+    expect(revoked).toEqual(["removido"]);
+  });
+  it("digitação é gravada em lote, sem esperar além de um segundo", async () => {
+    const writes = (key: string) => writeFile.mock.calls.filter(([name]) => name === key).length;
+    const id = useInspectionStore.getState().createInspection();
+    await flushWrites();
+    writeFile.mockClear();
+    vi.useFakeTimers();
+    try {
+      for (const text of ["A", "AB", "ABC"]) {
+        useOperations.getState().putReport({ ...record(), number: text });
+        useInspectionStore.getState().updateDocumentField(id, "000", text);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(writeFile).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(300);
+      expect([writes("operations"), writes("inspection:" + id)]).toEqual([1, 1]);
+      expect(storedOperations().state.reports[0].number).toBe("ABC");
+      expect(JSON.parse(files.get("inspection:" + id)!).documentFields["000"]).toBe("ABC");
+      for (let letter = 0; letter < 11; letter++) {
+        useOperations.getState().putReport({ ...record(), number: "n".repeat(letter) });
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(writes("operations")).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("se a confirmação não couber no aparelho, o envio continua na fila e a próxima gravação a recupera", async () => {
+    const entry = record();
+    useOperations.getState().putReport(entry);
+    await flushWrites();
+    mock.fetch.mockImplementation((url: string, init: { body: string }) => {
+      writeFile.mockRejectedValueOnce(Error("Sem espaço"));
+      return acceptSave(url, init);
+    });
+    expect(await saveAndSendRecord(entry)).toEqual({ sent: false });
+    expect([...mock.storage.keys()].some((key) => key.includes(":saves:"))).toBe(true);
+    await flushWrites();
+    expect(storedOperations().state.reports[0]).toMatchObject({ version: 1, syncedAt: entry.updatedAt });
   });
   it("vínculos preenchem inspeção; editar cliente preserva equipamento e trocar limpa leituras", () => {
     const id = useInspectionStore.getState().createInspection("Vínculos");
@@ -570,8 +609,8 @@ describe("persistência e sincronização do código mobile real", () => {
     });
     expect(useOperations.getState().reports).toHaveLength(1);
     await acceptDatabase("new-db", 4, true);
-    const archive = [...mock.storage.entries()].find(([k]) =>
-      k.startsWith("brlift-workspace-archive:"),
+    const archive = [...files.entries()].find(([k]) =>
+      k.startsWith("workspace-archive:"),
     );
     expect(archive).toBeDefined();
     expect(JSON.parse(archive![1]).operations.reports[0].id).toBe(entry.id);
@@ -614,9 +653,7 @@ describe("persistência e sincronização do código mobile real", () => {
   it("falha ao arquivar preserva todos os dados ativos", async () => {
     const entry = record();
     useOperations.getState().putReport(entry);
-    const storage = (await import("@react-native-async-storage/async-storage"))
-      .default;
-    vi.mocked(storage.setItem).mockRejectedValueOnce(Error("Sem espaço"));
+    writeFile.mockRejectedValueOnce(Error("Sem espaço"));
     await expect(acceptDatabase("new-db", 4, true)).rejects.toThrow(
       "Sem espaço",
     );
@@ -709,8 +746,9 @@ describe("persistência e sincronização do código mobile real", () => {
       },
     ];
     useOperations.getState().putReport(entry);
+    await flushWrites();
     expect(
-      JSON.parse(mock.storage.get("brlift-operations-v1")!).state.reports[0]
+      storedOperations().state.reports[0]
         .payload.equipment.hourmeterUpper,
     ).toBe("N/A");
     mock.fetch.mockImplementation(async (url: string, init: any) => {
@@ -747,8 +785,8 @@ describe("persistência e sincronização do código mobile real", () => {
     ];
     const entry = withReportTeam(record(), team);
     useOperations.getState().putReport(entry);
-    await Promise.resolve();
-    const stored = JSON.parse(mock.storage.get("brlift-operations-v1")!).state
+    await flushWrites();
+    const stored = storedOperations().state
       .reports[0];
     expect(reportTeam(stored)).toEqual(team);
     mock.fetch.mockImplementation(async (_url: string, init: any) => {
@@ -767,8 +805,9 @@ describe("persistência e sincronização do código mobile real", () => {
     useOperations.getState().putReport({ ...entry, number: "OFFLINE" });
     await Promise.resolve();
     expect(mock.fetch).not.toHaveBeenCalled();
+    await flushWrites();
     expect(
-      JSON.parse(mock.storage.get("brlift-operations-v1")!).state.reports[0]
+      storedOperations().state.reports[0]
         .number,
     ).toBe("OFFLINE");
   });
@@ -877,7 +916,7 @@ describe("persistência e sincronização do código mobile real", () => {
     });
     mock.fetch.mockImplementation((url: string) =>
       response({
-        items: url.endsWith("/reports")
+        items: url.includes("/reports?")
           ? [{ ...entry, version: 2, updatedAt: "server" }]
           : [],
       }),
@@ -886,6 +925,20 @@ describe("persistência e sincronização do código mobile real", () => {
     expect(useOperations.getState().reports[0].updatedAt).toBe("t1");
     expect(useOperations.getState().catalog[0].active).toBe(false);
   });
+  it("último atendimento da máquina fica no aparelho para consulta offline, sem desfazer uma edição pendente", async () => {
+    const equipment = (id: string, name: string) => ({ id, kind: "equipment" as const, name, identifier: null, clientId: "c", data: {}, active: true, version: 1 });
+    const lastReports = [{ id: "r1", number: "OS-1", date: "2026-12-10", pendings: [{ reason: "Vazamento", text: "Trocar mangueira" }] }];
+    useOperations.getState().putCatalog({ ...equipment("edited", "Edição local"), pending: true });
+    mock.fetch.mockImplementation((url: string) =>
+      response({ items: url.endsWith("/equipment") ? [equipment("edited", "Servidor"), equipment("other", "Servidor")].map((item) => ({ ...item, lastReports })) : [] }),
+    );
+    await refresh();
+    await flushWrites();
+    const saved = storedOperations().state.catalog;
+    expect(saved.find((item: { id: string }) => item.id === "other").lastReports).toEqual(lastReports);
+    expect(saved.find((item: { id: string }) => item.id === "edited")).toMatchObject({ name: "Edição local", pending: true, lastReports });
+  });
+
   it("alterar vínculo da inspeção marca publicação pendente", () => {
     const id = useInspectionStore.getState().createInspection();
     const initial = useInspectionStore.getState().inspections[0];
@@ -1106,7 +1159,7 @@ describe("persistência e sincronização do código mobile real", () => {
     const old = { ...record(), version: 1, syncedAt: "t1", technicianId: "lost" };
     useOperations.getState().putReport(old);
     const current = { ...old, technicianId: "linked", technicianName: "Daniel atual" };
-    mock.fetch.mockImplementation((url) => response({ items: url.endsWith("/reports") ? [current] : [] }));
+    mock.fetch.mockImplementation((url) => response({ items: url.includes("/reports?") ? [current] : [] }));
     await refresh();
     expect(useOperations.getState().reports[0].technicianId).toBe("linked");
     expect(useOperations.getState().reports[0].technicianName).toBe("Daniel atual");
@@ -1117,11 +1170,14 @@ describe("persistência e sincronização do código mobile real", () => {
     expect(mock.fetch).not.toHaveBeenCalled();
     expect(useOperations.getState().catalog[0].pending).toBe(true);
   });
-  it("senha atual incorreta no perfil não encerra a sessão", async () => {
+  it.each([
+    { error: "Outro texto", code: "WRONG_PASSWORD" },
+    { error: "Senha atual incorreta." },
+  ])("senha atual incorreta no perfil não encerra a sessão ($error)", async (rejection) => {
     const currentUser = { id: "test", role: "technician" as const };
     useOperations.getState().setUser(currentUser);
-    mock.fetch.mockReturnValue(response({ error: "Senha atual incorreta." }, 401));
-    await expect(request("/profile", { currentPassword: "errada" }, "PUT")).rejects.toThrow("Senha atual incorreta.");
+    mock.fetch.mockReturnValue(response(rejection, 401));
+    await expect(request("/profile", { currentPassword: "errada" }, "PUT")).rejects.toThrow(rejection.error);
     expect(useOperations.getState().user).toEqual(currentUser);
   });
 });

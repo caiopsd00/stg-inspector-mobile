@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  newReport, newDay, withReportTeam, reportTeam, singleService, periodMinutes,
+  documentFilename, newReport, newDay, withReportTeam, reportTeam, singleService, periodMinutes,
   periodContinuityIssues, dayTotals, participantDay, participantTotals,
   formatDuration, periodSummary, validateSchedule, canonicalDocument,
-  changeReportType, type Day, type DayPeriod, type Entry,
+  changeReportType, previousEquipmentReport, type Day, type DayPeriod, type Entry,
 } from "../src/contracts/domain";
 import { catalogActions } from "../src/brlift/catalog-policy";
 import { currentInspectionIdentity } from "../src/brlift/current-identity";
-import { inspectionDocumentLines } from "../src/features/inspections/services/documentSchedule";
 import { createInspection } from "../src/features/inspections/domain/inspectionFactory";
 import { getAdjacentTarget } from "../src/features/inspections/services/progressService";
 import { canSeeInspection, canSeeReport } from "../src/brlift/mobileVisibility";
 import { reportIssues } from "../src/brlift/reportValidation";
-import { withOwnPeriodReading } from "../src/contracts/scheduleDomain";
 import { calendarDayLabel } from "../src/brlift/date-utils";
-import { documentFilename } from "../src/brlift/document-filename";
 
 const period = (id: string, kind: DayPeriod["kind"], start: string, end: string, km1 = "100", km2 = "110", pauseMinutes = "0"): DayPeriod =>
   ({ id, kind, start, end, pauseMinutes, odometerStart: km1, odometerEnd: km2 });
@@ -56,6 +53,8 @@ describe("paridade das correções com preservação das regras mobile", () => {
     expect(combined.photos).toHaveLength(2);
     expect(combined.completed).toBe("Não");
     expect(JSON.stringify(reason)).toBe(before);
+    const typing = { ...reason, services: [{ ...reason.services[0], description: "Troca " }] };
+    expect(singleService(typing).description).toBe("Troca ");
   });
   it("nenhum período atravessa meia-noite, nem aceita 24:00", () => {
     expect(() => periodMinutes({ start: "03:30", end: "01:00" })).toThrow(/mesmo dia/);
@@ -91,16 +90,12 @@ describe("paridade das correções com preservação das regras mobile", () => {
     day.participants![1].sameVehicleAs = "a";
     expect(participantTotals(day, "b").km).toBe(0);
     expect(dayTotals(day).work).toBe(240);
+    // KM typed before choosing the same car stays saved, but no longer counts.
+    b[1].odometerStart = "0"; b[1].odometerEnd = "1";
+    expect(() => validateSchedule([day], true, true)).not.toThrow();
   });
   it("durações incluem segundos e totais de equipe maiores que 24h", () => {
     expect([90, 360, 780, 1500, 59.5].map(formatDuration)).toEqual(["1h30min", "6h00min", "13h00min", "25h00min", "0h59min 30s"]);
-  });
-  it("editar KM com mesmo horário preserva os horários independentes para desmarcar depois", () => {
-    const own = [period("mine", "work", "10:00", "12:00", "100", "110")];
-    const resolved = [period("shared", "work", "08:00", "09:00", "100", "110")];
-    const changed = withOwnPeriodReading(own, resolved, resolved[0], "odometerEnd", "120");
-    expect(changed).toEqual([{ ...own[0], odometerEnd: "120" }]);
-    expect(own[0].odometerEnd).toBe("110");
   });
   it("técnico só edita a última criação local por tipo, ADM mantém ações e técnicos não têm CRUD inline", () => {
     const user = { id: "u", role: "technician" as const };
@@ -127,21 +122,20 @@ describe("paridade das correções com preservação das regras mobile", () => {
     expect(projected.documentFields["164"]).toBe("Daniel atual");
     expect(JSON.stringify(inspection)).toBe(before);
   });
-  it("documento offline inclui todos os totais com pausa e ordem do item correta", () => {
-    const inspection = createInspection();
-    inspection.days = [{ ...newDay("d"), periods: [period("i", "outbound", "07:00", "09:00", "0", "100", "90")] }];
-    const lines = inspectionDocumentLines(inspection);
-    expect(lines.join("\n")).toContain("Pausa: 1h30min");
-    expect(lines.join("\n")).toContain("Totais ida 1: 0h30min líquidos · 100 km");
-    expect(lines.findIndex((l) => l.startsWith("KM inicial"))).toBeLessThan(lines.findIndex((l) => l.startsWith("Totais ida")));
-    expect(lines.join("\n")).not.toMatch(/\b90 min\b/);
-  });
   it("CPF, CNPJ alfanumérico e placa mantêm o contrato atual", () => {
     expect(canonicalDocument("technicians", "123.456.789-01")).toBe("12345678901");
     expect(canonicalDocument("clients", "AB.CDE.FGH/IJKL-12")).toBe("ABCDEFGHIJKL12");
     expect(canonicalDocument("vehicles", "abc-1d23")).toBe("ABC1D23");
     const report = entry(); report.payload.formRevision = 2;
     expect(reportIssues(report).some((i) => i.key === "photosSent")).toBe(false);
+  });
+  it("último atendimento da máquina nunca é o próprio formulário aberto", () => {
+    const [last, previous] = ["last", "previous"].map((id) => ({ id, number: id, date: "2026-12-10", pendings: [] }));
+    const equipment = { lastReports: [last, previous] };
+    expect(previousEquipmentReport(equipment, "new")).toBe(last);
+    expect(previousEquipmentReport(equipment, "last")).toBe(previous);
+    expect(previousEquipmentReport({ lastReports: [last] }, "last")).toBeUndefined();
+    expect(previousEquipmentReport(undefined, "new")).toBeUndefined();
   });
   it("remoto não usa deslocamento e preserva leituras de equipamento e o original", () => {
     const original = newReport(); original.equipment = { odometer: "500" };

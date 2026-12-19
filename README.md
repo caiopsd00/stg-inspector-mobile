@@ -8,8 +8,7 @@ e identificador iOS; build/distribuição/teste iOS não estão homologados.
 
 Os logos originais e derivados ficam em `assets/brand`, com verde-lima `#CAE211`
 e grafite `#2A2A2E`. Login, início, navegação, ícone Android/iOS, ícone adaptativo,
-monocromático e splash usam a mesma identidade. Documentos locais também usam
-o logo real. As regras atuais de formulários e permissões estão descritas abaixo.
+monocromático e splash usam a mesma identidade. As regras atuais de formulários e permissões estão descritas abaixo.
 
 Teste as telas com `npm start -- --clear`. Ícone e splash nativos precisam de
 novo build/instalação do APK; o Expo Go não reproduz integralmente o splash de
@@ -98,8 +97,8 @@ registro finalizado pode continuar com envio pendente.
 
 Toque em um cartão para abrir o formulário. O rodapé fixo tem três ações:
 **Salvar versão** guarda como está; **Finalizar** valida e muda o status;
-**Gerar PDF** valida, salva a versão atual e pede o arquivo à API sem mudar
-o status. O PDF exige conexão. O modo pergunta a pergunta não tem rodapé
+**Gerar PDF** salva a versão atual e pede o arquivo à API sem mudar o status
+nem exigir o formulário completo; rascunho sai identificado. O PDF exige conexão. O modo pergunta a pergunta não tem rodapé
 de registro nem rolagem vertical na tela do item.
 
 O botão flutuante Novo inicia um registro do módulo atual. A sincronização
@@ -167,13 +166,16 @@ executor e aprovador têm acesso. O criador pode preparar offline um rascunho pa
 outra equipe: ele só desaparece da sua lista após a confirmação do servidor.
 Identidades e CPF/CNPJ são obtidos do cadastro atual pelo ID, não de opções
 duplicadas reconstruídas de históricos. A atualização preserva edições locais
-e dispara o envio das versões salvas em segundo plano. Um conflito mantém
-a cópia local e não força a substituição da versão no servidor.
+e dispara o envio das versões salvas em segundo plano.
 
 Na seção B. Equipamento é possível salvar um novo cadastro ou atualizar o
 existente dentro do atendimento. KM e horímetros inferior/superior (inclusive
 N/A) são registros do atendimento/dia, nunca dados permanentes do equipamento.
 O cadastro pendente é sincronizado quando a conexão volta a funcionar.
+
+O que é digitado vai para o aparelho em lotes: após 0,3 s de pausa, no máximo a
+cada segundo, e sempre ao sair do registro ou do app (`batched-writes.ts`). Só o
+fechamento forçado pode perder esse último instante.
 
 O app usa documentDirectory, não cache temporário, para evidências.
 Desinstalar/limpar dados remove trabalho não publicado.
@@ -205,23 +207,28 @@ Assinaturas novas guardam nome e horário local e são vinculadas ao documento e
 ao papel correto no envio; o servidor confirma a captura e seu horário oficial.
 Gerar PDF usa o mesmo documento oficial da API que o web e precisa de conexão.
 Uma versão já confirmada é consultada sem reenviar suas assinaturas.
-O exportador DOCX legado não integra o fluxo atual e seu modelo interno não
-é versionado nem empacotado.
 
 ### Somente quando houver reset real do banco
 
 Faça novo login com usuário recriado na API. Se houver dados locais do
 banco anterior, confirme “Arquivar e começar”. Os dois conjuntos de formulários
-ficam em brlift-workspace-archive:<data>; imagens físicas são preservadas.
+ficam no arquivo workspace-archive:<data>; imagens físicas são preservadas.
 As listas ativas ficam vazias e filas/caches antigos não são reenviados.
 Se cancelar ou faltar espaço para arquivar, os dados ativos não são descartados.
 Não desinstale/limpe o app: isso apaga trabalho não publicado.
-O arquivo lógico fica no AsyncStorage, não em nuvem; recuperação técnica/manual,
+Esse arquivo fica no aparelho, não em nuvem; recuperação técnica/manual,
 sem tela de importação neste escopo. Apps antigos não podem gravar na API nova.
 
-Uma edição concorrente no web não é sobrescrita pelo reenvio automático.
-Quando há conflito, **Revisar versões** consulta a versão online e preserva a
-cópia do aparelho. A consulta não substitui nenhuma das versões.
+Atendimentos, cadastros e inspeções ficam em arquivos na pasta brlift-data/ do
+app (um arquivo por registro), sem o limite de 6 MB do AsyncStorage no Android.
+Na primeira abertura após a atualização, o app move os dados das versões
+anteriores para esses arquivos e só depois apaga as cópias antigas. Não reinstale
+um APK anterior depois de atualizar: ele não lê os arquivos novos. As filas de
+envio e as fotos continuam onde estavam.
+
+Em atendimentos e inspeções prevalece a última gravação enviada: se alguém salvou
+o mesmo registro no web enquanto o aparelho estava sem conexão, o reenvio substitui
+essa versão, sem aviso. Só os cadastros têm revisão de conflito na tela.
 
 Após corrigir um número duplicado, salve novamente para enviar a nova versão.
 CPF/CNPJ/código únicos só podem ser confirmados entre aparelhos no envio.
@@ -231,10 +238,13 @@ CPF/CNPJ/código únicos só podem ser confirmados entre aparelhos no envio.
     npm run typecheck
     npm test
     npm run lint
+
+O GitHub Actions roda typecheck e testes a cada push na main e em pull
+requests. O lint ainda tem erros antigos e fica fora dessa checagem.
     npx expo export --platform android --output-dir dist-android
 
 Os testes executam a lógica real de sincronização com rede/armazenamento
-simulados. O teste legado de DOCX com o modelo interno é opcional.
+simulados.
 O export gera bundle, NÃO APK.
 
 Para testar sem apagar os dados existentes:
@@ -271,13 +281,19 @@ instantânea enquanto estiver offline.
 
 ## APK Android privado
 
-Os dois perfis de APK já apontam para a API HTTPS de produção:
+Todos os perfis de APK apontam para a API HTTPS de produção:
 
-    npx eas-cli build --platform android --profile preview
+    npx eas-cli build --platform android --profile production
 
-Esse caminho requer conta Expo, configuração do projeto e autorização de
-build remoto. Não foi executado automaticamente. O perfil produz APK interno,
-sem publicar na Play Store.
+- `production` (e `preview`, igual): arm64-v8a e armeabi-v7a, para os celulares
+  dos técnicos. Cerca de 25 MB.
+- `test`: só arm64-v8a, para o emulador do Mac (Apple Silicon) e celulares
+  atuais. Cerca de 19 MB. Não distribua: não instala em celular de 32 bits.
+
+O `app.config.ts` aplica isso pela variável `BRLIFT_ANDROID_TARGET` do perfil:
+sem x86/x86_64 (só serviam a emuladores Intel), bibliotecas nativas comprimidas
+(`expo.useLegacyPackaging`) e cache do Gradle. Sem a variável (Expo Go, prebuild
+manual), nada muda. O perfil produz APK interno, sem publicar na Play Store.
 
 Alternativa local: configurar Android SDK/JDK e usar EAS local ou expo run:android
 com a assinatura apropriada. Guarde o keystore com backup: atualizações do
@@ -329,9 +345,9 @@ ignora chaves de função desconhecidas sem perder as regras que reconhece.
 
 - src/brlift/: atendimento, login, gestão local, cadastros e sincronização.
 - src/features/inspections/: fluxo e renderer de inspeção original adaptado.
-- src/contracts/: contrato alinhado à API.
-- assets/templates/: modelo técnico.
+- src/contracts/shared/: cópia idêntica de stg-inspector-api/contracts. Altere
+  na API e rode `npm run contracts:sync` lá; os demais arquivos de src/contracts
+  são próprios do mobile.
 - eas.json/app.json: BR LIFT e distribuição interna.
 
-Preenchimento automático com dados de teste está desativado por padrão e
-indisponível em produção. Não usar evidências de teste em trabalho real.
+Não usar evidências de teste em trabalho real.

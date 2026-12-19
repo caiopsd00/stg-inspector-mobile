@@ -4,10 +4,11 @@ import { catalogKinds, localDate, type CatalogKind, type Entry, type Report } fr
 import type { Inspection } from "@/features/inspections/domain/types";
 import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
 import { createId } from "@/shared/utils/id";
-import { useOperations, type LocalCatalog, type SessionUser } from "../state";
+import { flushWrites } from "@/shared/storage/batched-writes";
+import { useOperations, type LocalCatalog, type LocalEntry, type SessionUser } from "../state";
 import { workspaceKey } from "../workspace";
 import { syncCatalog } from "./catalogSync";
-import { ApiError, isRecordVersionConflict, request } from "./client";
+import { ApiError, isAlreadyRegistered, isRecordVersionConflict, request } from "./client";
 import { hasLegacyInspectionPhotoReference, localizeMedia, publishPayload } from "./media";
 import { canSeeServerRecord, ownTechnicianId, serverRecordAccess } from "../mobileVisibility";
 import { currentInspectionIdentity } from "../current-identity";
@@ -138,8 +139,7 @@ export async function publishWithAcknowledgment(entry: Entry<unknown>, retainAtt
       { ...snapshot.entry, baseVersion: snapshot.entry.version, overwrite: true, mutationId: snapshot.mutationId, saveIntent: snapshot.saveIntent },
       "PUT",
     ).catch(async (error) => {
-      if (error instanceof ApiError && ([400, 422].includes(error.status || 0) || isRecordVersionConflict(error) ||
-        (error.status === 409 && !isRecordVersionConflict(error) && /já cadastrado/i.test(error.message)))) {
+      if (error instanceof ApiError && ([400, 422].includes(error.status || 0) || isRecordVersionConflict(error) || isAlreadyRegistered(error))) {
         await AsyncStorage.removeItem(queueKey);
         throw new RejectedRecordVersion(error, snapshot.entry.updatedAt, snapshot.saveIntent);
       }
@@ -183,6 +183,8 @@ export async function publishWithAcknowledgment(entry: Entry<unknown>, retainAtt
         ...access,
       });
     }
+    // The queue entry can only go once the confirmation is stored.
+    await flushWrites();
     const acknowledge = async () => {
       const current = await AsyncStorage.getItem(queueKey);
       if (current && (JSON.parse(current) as PendingRecordMutation).mutationId === snapshot.mutationId)
@@ -205,93 +207,46 @@ export async function clearRejectedAttempt(entry: Entry<unknown>) {
   );
 }
 
-export async function resolveRecordConflict(
-  entry: Entry<unknown>,
-  remote: Entry<unknown>,
-  choice: "server" | "local",
-) {
-  if (remote.id !== entry.id || remote.kind !== entry.kind) {
-    throw Error("Registro de conflito inválido.");
-  }
-  await AsyncStorage.setItem(
-    `brlift-conflict-backup:${entry.id}:${Date.now()}`,
-    JSON.stringify({ local: entry, remote }),
-  );
-
-  if (choice === "local") {
-    if (entry.kind === "reports") {
-      const latest = useOperations
-        .getState()
-        .reports.find((report) => report.id === entry.id);
-      if (latest) {
-        useOperations.getState().putReport({
-          ...latest,
-          version: remote.version,
-          syncedAt: undefined,
-        });
-      }
-    } else {
-      useOperations.getState().meta(entry.id, {
-        version: remote.version,
-        syncedAt: undefined,
-      });
-    }
-  } else {
-    const payload = await localizeMedia(remote.payload, remote.id);
-    if (remote.kind === "reports") {
-      useOperations.getState().putReport({
-        ...remote,
-        payload: payload as Report,
-        syncedAt: remote.updatedAt,
-      });
-    } else {
-      const remoteInspection = payload as Inspection & {
-        signature?: { uri?: string };
-      };
-      const inspection: Inspection = {
-        ...remoteInspection,
-        id: remote.id,
-        createdAt: remote.createdAt,
-        updatedAt: remote.updatedAt,
-        finalizedAt:
-          remote.status === "finalized" ? remote.updatedAt : undefined,
-      };
-      if (remoteInspection.signature?.uri) {
-        inspection.signatureUri = remoteInspection.signature.uri;
-      }
-      useInspectionStore.getState().replaceInspection(inspection);
-      useOperations.getState().meta(entry.id, {
-        ...remote,
-        payload: undefined,
-        syncedAt: remote.updatedAt,
-      });
-    }
-  }
-  await clearRejectedAttempt(entry);
-}
-
 export async function refreshCatalogKind(kind: CatalogKind, scope = getSessionScope()) {
   assertCurrentSession(scope);
   const { items } = await request<{ items: LocalCatalog[] }>(
     `/catalog/${kind}`,
   );
   assertCurrentSession(scope);
+  // Same result as one putCatalog per item (each moved to the front, in order),
+  // written once: every store write persists the whole local database.
+  let catalog = useOperations.getState().catalog;
+  const moveToFront = (updates: LocalCatalog[]) => {
+    const ids = new Set(updates.map((item) => item.id));
+    catalog = [...updates.reverse(), ...catalog.filter((item) => !ids.has(item.id))];
+  };
+  const byId = new Map(catalog.map((item) => [item.id, item]));
+  const refreshed: LocalCatalog[] = [];
   for (const item of items) {
-    const pending = useOperations.getState().catalog.find((current) => current.id === item.id);
-    if (!pending?.pending) {
-      useOperations.getState().putCatalog({ ...item, permissionUserId: scope.actorId });
-    } else useOperations.getState().putCatalog({ ...pending, permissions: item.permissions, permissionUserId: scope.actorId });
+    const previous = byId.get(item.id);
+    const next: LocalCatalog = !previous?.pending
+      ? { ...previous, ...item, permissionUserId: scope.actorId }
+      : { ...previous, permissions: item.permissions, lastReports: item.lastReports, permissionUserId: scope.actorId };
+    byId.set(item.id, next);
+    const index = refreshed.findIndex((current) => current.id === item.id);
+    if (index >= 0) refreshed.splice(index, 1);
+    refreshed.push(next);
   }
-  for (const old of useOperations
-    .getState()
-    .catalog.filter(
-      (item) =>
-        item.kind === kind &&
-        !item.pending &&
-        !items.some((remote) => remote.id === item.id),
-    )) {
-    useOperations.getState().putCatalog({ ...old, active: false });
-  }
+  moveToFront(refreshed);
+  const remoteIds = new Set(items.map((remote) => remote.id));
+  moveToFront(catalog
+    .filter((item) => item.kind === kind && !item.pending && !remoteIds.has(item.id))
+    .map((old) => ({ ...old, active: false })));
+  useOperations.setState({ catalog });
+}
+
+function sameAccess(
+  known: Partial<LocalEntry>,
+  access: ReturnType<typeof serverRecordAccess> & { accessRevoked: boolean },
+) {
+  return known.accessRevoked === access.accessRevoked &&
+    known.draftAuthorId === access.draftAuthorId &&
+    JSON.stringify(known.serverTechnicianIds) === JSON.stringify(access.serverTechnicianIds);
 }
 
 let refreshing: { scope: SessionScope; task: Promise<number> } | undefined;
@@ -301,6 +256,23 @@ export function refresh() {
   const task = refreshAll(scope).finally(() => { if (refreshing?.task === task) refreshing = undefined; });
   refreshing = { scope, task };
   return task;
+}
+
+const PAGE_SIZE = 100;
+// Oldest first: a record edited while the pages are read moves to a page still
+// to come, so it is never missing from the complete list.
+async function allRecords(kind: Entry["kind"], scope: SessionScope) {
+  const byId = new Map<string, Entry<unknown>>();
+  let cursor: string | null | undefined;
+  do {
+    const page = await request<{ items: Entry<unknown>[]; nextCursor?: string | null }>(
+      `/${kind}?limit=${PAGE_SIZE}&sort=oldest${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`,
+    );
+    assertCurrentSession(scope);
+    for (const item of page.items) byId.set(item.id, item);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return [...byId.values()];
 }
 
 async function refreshAll(scope: SessionScope) {
@@ -322,7 +294,7 @@ async function refreshAll(scope: SessionScope) {
     const observedVersions = kind === "reports"
       ? new Map(before.reports.map((entry) => [entry.id, entry.version]))
       : new Map(Object.entries(before.inspectionMeta).map(([id, meta]) => [id, meta.version]));
-    const { items } = await request<{ items: Entry<unknown>[] }>(`/${kind}`);
+    const items = await allRecords(kind, scope);
     // A successful unfiltered list is authoritative for access. Preserve local
     // edits/files, but do not keep showing records removed from this user's team.
     const allowed = new Set(items.map((item) => item.id));
@@ -353,8 +325,12 @@ async function refreshAll(scope: SessionScope) {
       if ((localReport?.version || operations.inspectionMeta[item.id]?.version || 0) > item.version) continue;
       // Membership comes from the server, not from a team edited offline.
       const access = { ...serverRecordAccess(item), accessRevoked: false };
-      if (localReport) operations.putReport({ ...localReport, ...access });
-      else if (localInspection) operations.meta(item.id, access);
+      // Each store write persists the whole local database; skip no-op updates.
+      const known = localReport ?? operations.inspectionMeta[item.id];
+      if (!known || !sameAccess(known, access)) {
+        if (localReport) operations.putReport({ ...localReport, ...access });
+        else if (localInspection) operations.meta(item.id, access);
+      }
       const syncedAt =
         kind === "reports"
           ? localReport?.syncedAt

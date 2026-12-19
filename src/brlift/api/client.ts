@@ -24,11 +24,18 @@ export class ApiError extends Error {
   }
 }
 
+// The API identifies these errors by code; one published before the codes
+// existed is recognized by the text.
 export function isRecordVersionConflict(error: ApiError) {
-  return error.status === 409 && (
-    error.code === "RECORD_VERSION_CONFLICT" ||
-    error.message.startsWith("Conflito: existe uma edição mais recente")
-  );
+  return error.status === 409 && (error.code
+    ? error.code === "RECORD_VERSION_CONFLICT"
+    : error.message.startsWith("Conflito: existe uma edição mais recente"));
+}
+
+export function isAlreadyRegistered(error: ApiError) {
+  return error.status === 409 && (error.code
+    ? error.code === "ALREADY_REGISTERED"
+    : /já cadastrado/i.test(error.message));
 }
 
 function asApiErrorBody(value: unknown): { error?: string; code?: string } {
@@ -76,7 +83,7 @@ export async function request<T = unknown>(
       const errorBody = asApiErrorBody(value);
       if (response.status === 426 && errorBody.code === "MOBILE_UPDATE_REQUIRED") requestMobileUpdateCheck();
       const wrongProfilePassword = url === "/profile" && method === "PUT" &&
-        response.status === 401 && errorBody.error === "Senha atual incorreta.";
+        response.status === 401 && (errorBody.code === "WRONG_PASSWORD" || errorBody.error === "Senha atual incorreta.");
       if ([401, 428].includes(response.status) && url !== "/auth/login" && !wrongProfilePassword) {
         useOperations.getState().setUser(null);
       }

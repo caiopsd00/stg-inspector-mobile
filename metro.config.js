@@ -3,8 +3,6 @@ const { localApiProxy } = require('./scripts/local-api-proxy.cjs');
 
 const config = getDefaultConfig(__dirname);
 
-config.resolver.assetExts.push('docx');
-
 // Development only: the phone reaches this loopback-only API through the same
 // LAN address / Expo tunnel as Metro. This middleware is not bundled in APKs.
 const previousEnhancer = config.server.enhanceMiddleware;

@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { createId } from "@/shared/utils/id";
+import { flushWrites } from "@/shared/storage/batched-writes";
 import { canAdminister } from "@/contracts/domain";
 import { useOperations, type LocalCatalog } from "../state";
 import { workspaceKey } from "../workspace";
@@ -115,6 +116,7 @@ async function performCatalogSync() {
       for (const older of useOperations.getState().catalog.filter((item) => item.kind === submitted.kind && item.id !== submitted.id && item.permissions?.edit))
         useOperations.getState().putCatalog({ ...older, permissions: { ...older.permissions!, edit: false } });
     }
+    await flushWrites();
     await AsyncStorage.removeItem(key);
   }
 }

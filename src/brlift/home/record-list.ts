@@ -1,4 +1,4 @@
-import { matchesRecordSearch, recordSearchText, recordUpdatedDay } from "@/contracts/record-search";
+import { matchesRecordSearch, recordSearchText, recordUpdatedDay } from "@/contracts/shared/record-search";
 import { reportTeam, type Catalog, type Kind } from "@/contracts/domain";
 import type { Inspection } from "@/features/inspections/domain/types";
 import { getInspectionProgress } from "@/features/inspections/services/progressService";

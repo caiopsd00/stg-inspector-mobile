@@ -10,7 +10,7 @@ import { BrandPanel } from "@/shared/components/Brand";
 import { useAppTheme } from "@/shared/theme/theme";
 import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
 import { useOperations } from "./state";
-import { normalizeInspectionResult } from "@/contracts/inspection-template";
+import { normalizeInspectionResult } from "@/contracts/shared/inspection-template";
 import { login, logout, refresh, ApiError } from "./api";
 import { API_ENVIRONMENT_LABEL } from "./api/environment";
 import { permitMobileFeature } from "./mobile-update-state";

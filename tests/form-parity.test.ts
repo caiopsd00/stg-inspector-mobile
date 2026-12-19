@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { newReport, newDay, validateReport, type Entry, type Report } from '../src/contracts/domain';
-import { finalizationIssues } from '../src/brlift/finalizationIssues';
+import { finalizationIssues } from '../src/contracts/shared/finalization-issues';
 import { inspectionIssues } from '../src/brlift/inspectionValidation';
 import { createInspection, createInitialDocumentFields, withInitialDocumentFields } from '../src/features/inspections/domain/inspectionFactory';
 import { isAccordionPathOpen, toggleAccordionPath } from '../src/brlift/MobileAccordion';
 import { getInspectionProgress } from '../src/features/inspections/services/progressService';
-import { normalizeInspectionResult, documentFields } from '../src/contracts/inspection-template';
+import { normalizeInspectionResult, documentFields } from '../src/contracts/shared/inspection-template';
 
 const report = (): Entry => ({ id: 'r', kind: 'reports', number: '123', clientId: 'c', technicianId: 't', equipmentId: 'e', date: '', status: 'draft', payload: { ...newReport(), formRevision: 2 }, version: 0, createdAt: '2026-11-25T10:00:00Z', updatedAt: '2026-11-25T10:00:00Z' });
 function completeInspection() {

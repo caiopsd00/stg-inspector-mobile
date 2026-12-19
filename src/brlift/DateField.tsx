@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { useAppTheme } from "@/shared/theme/theme";
-import { dateISO, dateParts, type DateParts } from "./date-utils";
+import { dateISO, dateParts, type DateParts } from "@/contracts/shared/date-parts";
 import { ErrorText, useFieldError, useFormValidation } from "./FormValidation";
 import { useFormScrollTarget } from "@/shared/components/AlignedScrollView";
 

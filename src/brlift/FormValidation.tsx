@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { Text, View } from "react-native";
+import { Text } from "react-native";
 import { useAppTheme } from "@/shared/theme/theme";
 import type { FormIssue } from "./reportValidation";
 
@@ -30,7 +30,4 @@ export function ErrorText({ fieldKey, message }: { fieldKey?: string; message?: 
       {value}
     </Text>
   ) : null;
-}
-export function ErrorGroup({ children }: { children: ReactNode }) {
-  return <View style={{ gap: 3 }}>{children}</View>;
 }

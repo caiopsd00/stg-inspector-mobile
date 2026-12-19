@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import type { Kind } from '@/contracts/domain';
 import { useInspectionStore } from '@/features/inspections/storage/useInspectionStore';
 import { useAppTheme } from '@/shared/theme/theme';
 import { alert } from '@/shared/components/app-dialog';
 import { useOperations } from './state';
-import { preparePdf, savePreparedPdf, sharePreparedPdf } from './api';
+import { preparePdf } from './api';
+import { offerPdf } from './offer-pdf';
 import { authorizedLocalRecord, saveLocalRecord } from './localRecordActions';
 import { isServerRecordRevision, saveAndSendRecord } from './recordSync';
 import { assertCurrentSession, getSessionScope, sessionIsCurrent } from './session-scope';
@@ -69,25 +70,7 @@ export function RecordActions({ kind, id, disabled, validate, finalize }: Props)
         }
         const pdf = await preparePdf(authorizedLocalRecord(kind, id));
         assertCurrentSession(session);
-        alert('PDF pronto', Platform.OS === 'ios'
-          ? 'Escolha como usar o arquivo. Para baixar, selecione Salvar em Arquivos na próxima tela.'
-          : 'Escolha o que fazer com o arquivo.', [
-          { text: 'Baixar PDF', icon: 'download-outline', primary: true, onPress: () => {
-            // On iOS the system sheet offers Save to Files and reports no save receipt.
-            if (Platform.OS !== 'android') {
-              void sharePreparedPdf(pdf, 'Salvar PDF').catch(() => alert('Não foi possível salvar o PDF', 'Tente novamente.'));
-              return;
-            }
-            void savePreparedPdf(pdf).then((result) => {
-              if (result === 'downloads') setNotice('PDF salvo em Downloads.');
-              if (result === 'folder') setNotice('PDF salvo na pasta escolhida.');
-            }).catch(() => alert('Não foi possível baixar o PDF', 'Tente novamente.'));
-          } },
-          { text: 'Compartilhar PDF', icon: 'share-social-outline', onPress: () => {
-            void sharePreparedPdf(pdf).catch((error: Error) => alert('Não foi possível compartilhar o PDF', error.message));
-          } },
-          { text: 'Cancelar', style: 'cancel' },
-        ]);
+        offerPdf(pdf, setNotice);
         return;
       }
       setNotice(delivery.sent

@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { dateParts, dateISO } from "../src/brlift/date-utils";
+import { dateParts, dateISO } from "../src/contracts/shared/date-parts";
 test("datas do calendário mobile usam formato brasileiro e validam dias reais", () => {
   expect(dateISO(dateParts("29/02/2024"))).toBe("2024-02-29");
   expect(dateISO(dateParts("29/02/2025"))).toBe("");

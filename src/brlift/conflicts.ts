@@ -1,6 +1,5 @@
 import { alert } from "@/shared/components/app-dialog";
-import type { Entry } from "@/contracts/domain";
-import { request, resolveRecordConflict } from "./api";
+import { request } from "./api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useOperations, type LocalCatalog } from "./state";
 import { workspaceKey } from "./workspace";
@@ -53,44 +52,5 @@ export async function reviewCatalogConflict(local: LocalCatalog) {
     );
   } catch (e) {
     alert("Cadastro", (e as Error).message);
-  }
-}
-export async function reviewConflict(entry: Entry<unknown>) {
-  try {
-    const { item } = await request<{ item: Entry<unknown> }>(
-      "/" + entry.kind + "/" + entry.id,
-    );
-    alert(
-      "Revisar conflito",
-      "Servidor: versão " +
-        item.version +
-        " de " +
-        new Date(item.updatedAt).toLocaleString("pt-BR") +
-        ". Escolha conscientemente. As duas cópias serão guardadas no aparelho.",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Usar dados do servidor",
-          onPress: () =>
-            resolveRecordConflict(entry, item, "server").catch((e) =>
-              alert("Conflito", e.message),
-            ),
-        },
-        {
-          text: "Manter local para reenviar",
-          onPress: () =>
-            resolveRecordConflict(entry, item, "local")
-              .then(() =>
-                alert(
-                  "Preparado",
-                  "Revise e publique para substituir a versão do servidor.",
-                ),
-              )
-              .catch((e) => alert("Conflito", e.message)),
-        },
-      ],
-    );
-  } catch (e) {
-    alert("Conflito", (e as Error).message);
   }
 }

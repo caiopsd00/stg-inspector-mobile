@@ -13,8 +13,8 @@ import {
   type DayPeriod,
   type Entry,
   type Report,
-} from "@/contracts/domain";
-import { dateISO, dateParts } from "./date-utils";
+} from "./domain.ts";
+import { dateISO, dateParts } from "./date-parts.ts";
 
 export type FormIssue = { key: string; path: string[]; message: string };
 type Add = (key: string, path: string[], message: string) => void;
@@ -145,7 +145,7 @@ function scheduleIssues(
   }
 }
 
-export function finalizationIssues(entry: Entry<any>): FormIssue[] {
+export function finalizationIssues(entry: Entry): FormIssue[] {
   const issues: FormIssue[] = [];
   const add: Add = (key, path, message) => issues.push({ key, path, message });
   if (!entry.number.trim()) add("number", [], "Informe a O.S. OMIE.");

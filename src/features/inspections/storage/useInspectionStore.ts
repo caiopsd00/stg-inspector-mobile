@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { createId } from "@/shared/utils/id";
+import { batchWrite } from "@/shared/storage/batched-writes";
 import {
   withInitialDocumentFields,
   createInspection,
@@ -132,15 +133,23 @@ function handlePersistenceError(error: unknown) {
   useInspectionStore.setState({ storageError: describeStorageError(error) });
 }
 
-function persistInspection(inspection: Inspection) {
-  const state = useInspectionStore.getState();
-  void persistInspectionAsync(
-    inspection,
-    state.inspections.map((item) => item.id),
-    state.pendingOnlyByInspection,
-  )
-    .then(() => useInspectionStore.setState({ storageError: null }))
-    .catch(handlePersistenceError);
+function persistInspection({ id }: Inspection) {
+  batchWrite("inspection:" + id, async () => {
+    const state = useInspectionStore.getState();
+    const inspection = state.inspections.find((item) => item.id === id);
+    if (!inspection) return;
+    try {
+      await persistInspectionAsync(
+        inspection,
+        state.inspections.map((item) => item.id),
+        state.pendingOnlyByInspection,
+      );
+      useInspectionStore.setState({ storageError: null });
+    } catch (error) {
+      handlePersistenceError(error);
+      throw error;
+    }
+  });
 }
 
 function persistInspectionCollection(inspections: Inspection[]) {

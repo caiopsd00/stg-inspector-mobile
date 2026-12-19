@@ -19,6 +19,7 @@ import { AppDialogHost } from "@/shared/components/AppDialogHost";
 import { MobileUpdateGate } from "@/brlift/MobileUpdateGate";
 import { enableRecordSync, requestPendingSync } from "@/brlift/recordSync";
 import { saveRecordWhenLeaving, type SessionLocation } from "@/brlift/recordExitSave";
+import { flushWrites } from "@/shared/storage/batched-writes";
 import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
 
 enableRecordSync();
@@ -41,6 +42,13 @@ export default function RootLayout() {
   useEffect(() => {
     if (syncReady) requestPendingSync();
   }, [pathname, syncReady, userId, databaseId]);
+  useEffect(() => {
+    // Timers stop in the background and the system may close the app there.
+    const subscription = AppState.addEventListener("change", (status) => {
+      if (status !== "active") void flushWrites().catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, []);
   useEffect(() => {
     if (!syncReady) return;
     const subscription = AppState.addEventListener("change", (status) => {

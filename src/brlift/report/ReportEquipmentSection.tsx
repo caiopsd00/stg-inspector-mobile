@@ -2,12 +2,14 @@ import { Text } from "react-native";
 
 import {
   permanentEquipment,
+  previousEquipmentReport,
   type Report,
 } from "@/contracts/domain";
 import { useAppTheme } from "@/shared/theme/theme";
 import { CatalogField, equipmentFields } from "../CatalogField";
 import { ApplicableField, Field } from "../Fields";
-import type { LocalEntry } from "../state";
+import { useOperations, type LocalEntry } from "../state";
+import { LastEquipmentReport } from "./LastEquipmentReport";
 
 type Props = {
   entry: LocalEntry;
@@ -23,6 +25,8 @@ export function ReportEquipmentSection({
   onReportChange,
 }: Props) {
   const theme = useAppTheme();
+  const selected = useOperations((state) => state.catalog.find((item) => item.id === entry.equipmentId && item.active));
+  const lastReport = previousEquipmentReport(selected, entry.id);
 
   return (
     <>
@@ -48,6 +52,7 @@ export function ReportEquipmentSection({
           })
         }
       />
+      {selected?.lastReports && <LastEquipmentReport key={`${selected.id}:${lastReport?.id}`} report={lastReport} clientId={entry.clientId} />}
       {!entry.clientId && <Text style={{ color: theme.textMuted }}>Selecione o cliente para consultar ou cadastrar seus equipamentos.</Text>}
       {equipmentFields.filter(([key]) => key !== "nominalCapacity").map(([key, label]) => (
         <Field key={key} label={label} errorKey={`equipment.${key}`} value={report.equipment[key]} readOnly onChange={() => undefined} />

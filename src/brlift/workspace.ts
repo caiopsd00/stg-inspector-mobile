@@ -1,5 +1,6 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useOperations } from "./state";
+import { flushWrites } from "@/shared/storage/batched-writes";
+import { writeFile } from "@/shared/storage/file-store";
 import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
 import { resetInspectionPersistenceAsync } from "@/features/inspections/storage/inspectionPersistence";
 
@@ -41,10 +42,12 @@ export async function acceptDatabase(
       ),
       { code: "DATABASE_CHANGED" },
     );
+  // No write of the old workspace may land after it is reset.
+  await flushWrites();
   if (hasData) {
     // The backup must finish before clearing active lists. Local image files and old queues remain intact.
-    await AsyncStorage.setItem(
-      "brlift-workspace-archive:" + Date.now(),
+    await writeFile(
+      "workspace-archive:" + Date.now(),
       JSON.stringify({
         databaseId: ops.databaseId,
         operations: ops,
@@ -56,16 +59,12 @@ export async function acceptDatabase(
     inspections.inspections.map((inspection) => inspection.id),
   );
   useInspectionStore.setState({ inspections: [], pendingOnlyByInspection: {} });
-  const state = {
+  useOperations.setState({
     reports: [],
     catalog: [],
     inspectionMeta: {},
     user: null,
     databaseId,
-  };
-  useOperations.setState(state);
-  await AsyncStorage.setItem(
-    "brlift-operations-v1",
-    JSON.stringify({ state, version: 0 }),
-  );
+  });
+  await flushWrites();
 }

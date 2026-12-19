@@ -1,13 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Entry } from '@/contracts/domain';
 import { createId } from '@/shared/utils/id';
-import { ApiError, isRecordVersionConflict, onApiSuccess, request } from './api/client';
+import { ApiError, isRecordVersionConflict, onApiSuccess } from './api/client';
 import { publishWithAcknowledgment, RejectedRecordVersion, type SaveIntent } from './api/records';
 import { syncCatalog } from './api/catalogSync';
 import { hasLocalInspectionPhoto } from './api/media';
 import { useOperations } from './state';
-import { assertCurrentSession, getSessionScope, type SessionScope } from './session-scope';
-import { canSeeServerRecord, ownTechnicianId } from './mobileVisibility';
 
 type Job = { id: string; entry: Entry<unknown>; saveIntent?: SaveIntent; blocked?: string; retriedLegacyPhotos?: boolean; retriedOverwrite?: boolean };
 const versionConflictNotice = 'Há uma versão mais recente. Sua cópia está guardada neste aparelho.';
@@ -17,7 +15,6 @@ export function isServerRecordRevision(entry: Pick<Entry<unknown>, 'kind' | 'id'
   const meta = entry.kind === 'reports' ? state.reports.find((item) => item.id === entry.id) : state.inspectionMeta[entry.id];
   return entry.version > 0 && meta?.version === entry.version && meta.syncedAt === entry.updatedAt;
 }
-export type ConflictReview = { token: string; remote: Entry<unknown>; scope: SessionScope };
 // Older app versions parked this draft permanently on a rule the API no
 // longer applies to drafts. Retry it once, without touching conflict jobs.
 const legacyKmBlock = (job: Job) => job.saveIntent !== 'draft' &&
@@ -44,29 +41,6 @@ const read = async (key: string): Promise<Job | null> => {
   const value = await AsyncStorage.getItem(key);
   return value ? JSON.parse(value) as Job : null;
 };
-
-export async function hasRecordConflict(entry: RecordRef) {
-  const scope = currentScope();
-  const job = scope ? await read(keyFor(scope, entry)) : null;
-  return scope === currentScope() && job?.blocked === versionConflictNotice;
-}
-
-// Opening a review is read-only. It never changes the local copy, the queue,
-// the mutation ID, or the version used for the next server write.
-export async function loadConflictReview(entry: RecordRef): Promise<ConflictReview> {
-  const scope = getSessionScope();
-  const prefix = currentScope();
-  const job = prefix ? await read(keyFor(prefix, entry)) : null;
-  if (!job || job.blocked !== versionConflictNotice) throw Error("Não há outra versão para revisar.");
-  assertCurrentSession(scope);
-  const { item: remote } = await request<{ item: Entry<unknown> }>(`/${entry.kind}/${entry.id}`);
-  assertCurrentSession(scope);
-  const { user, catalog } = useOperations.getState();
-  if (remote.id !== entry.id || remote.kind !== entry.kind ||
-      !canSeeServerRecord(remote, user, ownTechnicianId(catalog, user)))
-    throw Error("A versão do servidor não está disponível para esta conta.");
-  return { token: job.id, remote, scope };
-}
 
 type Delivery = { sent: true } | { sent: false; reason?: string };
 let sending: Promise<unknown> = Promise.resolve();

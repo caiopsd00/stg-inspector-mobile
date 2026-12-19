@@ -58,6 +58,11 @@ it("preparar o documento não o baixa em uma pasta pública nem abre o compartil
   expect(mock.chooseFolder).not.toHaveBeenCalled();
 });
 
+it("sem conexão, orienta a tentar novamente em vez de mostrar o erro nativo", async () => {
+  mock.download.mockRejectedValueOnce(Error("Unable to resolve host"));
+  await expect(preparePdf(entry)).rejects.toThrow("Verifique a conexão e tente novamente");
+});
+
 it("não apresenta uma resposta HTML com status 200 como arquivo PDF", async () => {
   mock.read.mockResolvedValueOnce("PGh0bWw=");
   await expect(preparePdf(entry)).rejects.toThrow("não devolveu um PDF válido");

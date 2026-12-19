@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { alert } from '@/shared/components/app-dialog';
 import { Text, View } from 'react-native';
-import { documentFields, documentImageSlots, normalizeInspectionResult } from '@/contracts/inspection-template';
+import { documentFields, documentImageSlots, normalizeInspectionResult } from '@/contracts/shared/inspection-template';
 import type { Inspection, InspectionItem } from '@/features/inspections/domain/types';
 import { useInspectionStore } from '@/features/inspections/storage/useInspectionStore';
 import { pickAndPersistInspectionImagesAsync } from '@/features/inspections/services/imageService';

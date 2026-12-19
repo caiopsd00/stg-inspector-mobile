@@ -1,10 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { readFile, removeFile, writeFile } from "@/shared/storage/file-store";
 import type { Inspection } from "../domain/types";
 
+// Inspections are stored in files. Earlier versions used these AsyncStorage
+// keys: a single value (v1), then one value per inspection plus an index (v2).
 const LEGACY_STORAGE_KEY = "stg-inspector-inspections-v1";
 const INDEX_STORAGE_KEY = "stg-inspector-inspections-index-v2";
 const RECORD_KEY_PREFIX = "stg-inspector-inspection-v2:";
+const INDEX_FILE = "inspections-index";
+const RECORD_FILE_PREFIX = "inspection:";
 
 export type PersistedInspectionState = {
   inspections: Inspection[];
@@ -24,8 +29,8 @@ function enqueueWrite(operation: () => Promise<void>) {
   return next;
 }
 
-function inspectionKey(id: string) {
-  return RECORD_KEY_PREFIX + id;
+function inspectionFile(id: string) {
+  return RECORD_FILE_PREFIX + id;
 }
 
 function parseJson<T>(value: string | null): T | undefined {
@@ -48,17 +53,14 @@ export async function persistInspectionCollectionAsync(
   return enqueueWrite(async () => {
     await Promise.all(
       inspections.map((inspection) =>
-        AsyncStorage.setItem(
-          inspectionKey(inspection.id),
-          storedInspection(inspection),
-        ),
+        writeFile(inspectionFile(inspection.id), storedInspection(inspection)),
       ),
     );
     const index: InspectionIndex = {
       inspectionIds: inspections.map((inspection) => inspection.id),
       pendingOnlyByInspection,
     };
-    await AsyncStorage.setItem(INDEX_STORAGE_KEY, JSON.stringify(index));
+    await writeFile(INDEX_FILE, JSON.stringify(index));
   });
 }
 
@@ -68,15 +70,12 @@ export function persistInspectionAsync(
   pendingOnlyByInspection: Record<string, boolean>,
 ) {
   return enqueueWrite(async () => {
-    await AsyncStorage.setItem(
-      inspectionKey(inspection.id),
-      storedInspection(inspection),
-    );
+    await writeFile(inspectionFile(inspection.id), storedInspection(inspection));
     const index: InspectionIndex = {
       inspectionIds,
       pendingOnlyByInspection,
     };
-    await AsyncStorage.setItem(INDEX_STORAGE_KEY, JSON.stringify(index));
+    await writeFile(INDEX_FILE, JSON.stringify(index));
   });
 }
 
@@ -89,36 +88,80 @@ export function persistInspectionIndexAsync(
       inspectionIds,
       pendingOnlyByInspection,
     };
-    await AsyncStorage.setItem(INDEX_STORAGE_KEY, JSON.stringify(index));
+    await writeFile(INDEX_FILE, JSON.stringify(index));
   });
 }
 
-export async function loadPersistedInspectionsAsync(): Promise<PersistedInspectionState> {
-  const indexRaw = await AsyncStorage.getItem(INDEX_STORAGE_KEY);
-  const index = parseJson<InspectionIndex>(indexRaw);
+function parseIndex(raw: string | null) {
+  const index = parseJson<InspectionIndex>(raw);
   if (
-    indexRaw &&
+    raw &&
     (!index ||
       !Array.isArray(index.inspectionIds) ||
       !index.inspectionIds.every((id) => typeof id === "string"))
   ) {
     throw Error("O índice das inspeções locais está inválido.");
   }
+  return index;
+}
+
+async function readInspections(
+  ids: string[],
+  read: (id: string) => Promise<string | null>,
+) {
+  return Promise.all(
+    ids.map(async (id) => {
+      const inspection = parseJson<Inspection>(await read(id));
+      if (!inspection) {
+        throw Error("Uma inspeção local está incompleta: " + id);
+      }
+      return inspection;
+    }),
+  );
+}
+
+// Copies the inspections kept by an earlier version to files. The old keys are
+// removed only once the files and their index are written; if the app closes
+// halfway, the next start copies them again.
+async function moveToFiles(
+  state: PersistedInspectionState,
+  oldKeys: string[],
+): Promise<PersistedInspectionState> {
+  await persistInspectionCollectionAsync(
+    state.inspections,
+    state.pendingOnlyByInspection,
+  );
+  await Promise.all(oldKeys.map((key) => AsyncStorage.removeItem(key)));
+  return state;
+}
+
+export async function loadPersistedInspectionsAsync(): Promise<PersistedInspectionState> {
+  const index = parseIndex(await readFile(INDEX_FILE));
   if (index) {
-    const records = await Promise.all(
-      index.inspectionIds.map(async (id) => {
-        const raw = await AsyncStorage.getItem(inspectionKey(id));
-        const inspection = parseJson<Inspection>(raw);
-        if (!inspection) {
-          throw Error("Uma inspeção local está incompleta: " + id);
-        }
-        return inspection;
-      }),
-    );
     return {
-      inspections: records,
+      inspections: await readInspections(index.inspectionIds, (id) =>
+        readFile(inspectionFile(id)),
+      ),
       pendingOnlyByInspection: index.pendingOnlyByInspection || {},
     };
+  }
+
+  const storedIndex = parseIndex(await AsyncStorage.getItem(INDEX_STORAGE_KEY));
+  if (storedIndex) {
+    const inspections = await readInspections(storedIndex.inspectionIds, (id) =>
+      AsyncStorage.getItem(RECORD_KEY_PREFIX + id),
+    );
+    return moveToFiles(
+      {
+        inspections,
+        pendingOnlyByInspection: storedIndex.pendingOnlyByInspection || {},
+      },
+      [
+        ...storedIndex.inspectionIds.map((id) => RECORD_KEY_PREFIX + id),
+        INDEX_STORAGE_KEY,
+        LEGACY_STORAGE_KEY,
+      ],
+    );
   }
 
   const legacyRaw = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
@@ -132,33 +175,27 @@ export async function loadPersistedInspectionsAsync(): Promise<PersistedInspecti
     throw Error("O arquivo de inspeções locais está inválido.");
   }
   const legacyState = legacy?.state;
-  const inspections = Array.isArray(legacyState?.inspections)
-    ? legacyState.inspections
-    : [];
-  const pendingOnlyByInspection = legacyState?.pendingOnlyByInspection || {};
-
-  if (inspections.length) {
-    await persistInspectionCollectionAsync(inspections, pendingOnlyByInspection);
-  } else {
-    await persistInspectionIndexAsync([], pendingOnlyByInspection);
-  }
-  await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
-  return { inspections, pendingOnlyByInspection };
+  return moveToFiles(
+    {
+      inspections: Array.isArray(legacyState?.inspections)
+        ? legacyState.inspections
+        : [],
+      pendingOnlyByInspection: legacyState?.pendingOnlyByInspection || {},
+    },
+    [LEGACY_STORAGE_KEY],
+  );
 }
 
 export function resetInspectionPersistenceAsync(inspectionIds: string[]) {
   return enqueueWrite(async () => {
-    const storedIndex = parseJson<InspectionIndex>(
-      await AsyncStorage.getItem(INDEX_STORAGE_KEY),
-    );
+    const storedIndex = parseJson<InspectionIndex>(await readFile(INDEX_FILE));
     const ids = new Set([
       ...inspectionIds,
       ...(storedIndex?.inspectionIds || []),
     ]);
     await Promise.all([
-      ...[...ids].map((id) => AsyncStorage.removeItem(inspectionKey(id))),
-      AsyncStorage.removeItem(INDEX_STORAGE_KEY),
-      AsyncStorage.removeItem(LEGACY_STORAGE_KEY),
+      ...[...ids].map((id) => removeFile(inspectionFile(id))),
+      removeFile(INDEX_FILE),
     ]);
   });
 }

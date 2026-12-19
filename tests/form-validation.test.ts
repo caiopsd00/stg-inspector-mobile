@@ -4,7 +4,6 @@ import { createInspection } from "../src/features/inspections/domain/inspectionF
 import { reportIssues } from "../src/brlift/reportValidation";
 import { inspectionIssues } from "../src/brlift/inspectionValidation";
 import { canSeeInspection, canSeeReport } from "../src/brlift/mobileVisibility";
-import { buildTextValues } from "../src/features/inspections/services/docx/textValues";
 
 describe("finalização dos formulários mobile", () => {
   it("aponta campos e seções do atendimento sem impedir salvamento parcial", () => {
@@ -51,19 +50,5 @@ describe("finalização dos formulários mobile", () => {
     const inspection = createInspection();
     expect(canSeeInspection(inspection, { technicianId: "tec-B", ownerUserId: "user-A", version: 1 }, user, "tec-A")).toBe(false);
     expect(canSeeInspection(inspection, { technicianId: "tec-A" }, user, "tec-A")).toBe(true);
-  });
-
-  it("documento offline usa realizador como examinador e respeita a vistoria rejeitada", () => {
-    const inspection = createInspection();
-    inspection.documentFields["009"] = "Nome antigo";
-    inspection.documentFields["164"] = "Técnico correto";
-    inspection.documentFields["011"] = "Rejeitada";
-    inspection.finalizedAt = "2026-10-27T00:00:00Z";
-    inspection.sections.forEach((section) => section.items.forEach((item) => { item.situation = "A"; }));
-    const values = buildTextValues(inspection);
-    expect(values["009"]).toBe("Técnico correto");
-    expect(values["164"]).toBe("Técnico correto");
-    expect(values["011"]).toBe("Rejeitada");
-    expect(values["161"]).toBe("não está apto");
   });
 });

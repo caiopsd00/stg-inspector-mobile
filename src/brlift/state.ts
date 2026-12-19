@@ -1,7 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import { createId } from "@/shared/utils/id";
+import { createOperationsStorage, LEGACY_OPERATIONS_KEY } from "./operations-storage";
 import { useInspectionStore } from "@/features/inspections/storage/useInspectionStore";
 import {
   newReport,
@@ -47,6 +47,7 @@ type State = {
   meta: (id: string, v: Partial<LocalEntry>) => void;
   setHydrated: (v: boolean) => void;
 };
+type StoredState = Pick<State, "databaseId" | "reports" | "catalog" | "catalogSequence" | "inspectionMeta" | "user">;
 export const useOperations = create<State>()(
   persist(
     (set, get) => ({
@@ -140,8 +141,8 @@ export const useOperations = create<State>()(
       },
     }),
     {
-      name: "brlift-operations-v1",
-      storage: createJSONStorage(() => AsyncStorage),
+      name: LEGACY_OPERATIONS_KEY,
+      storage: createOperationsStorage<StoredState>(),
       partialize: ({ reports, catalog, catalogSequence, inspectionMeta, user, databaseId }) => ({
         databaseId,
         reports,

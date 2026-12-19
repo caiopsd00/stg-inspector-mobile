@@ -6,15 +6,15 @@ import type { Entry } from "@/contracts/domain";
 import { databaseHeaders } from "../workspace";
 import { API, SESSION_TOKEN_KEY } from "./client";
 import { useOperations } from "../state";
-import { documentFilename } from "../document-filename";
+import { documentFilename } from "@/contracts/domain";
 import { assertApiConfigured } from "./environment";
 import { assertCurrentSession, getSessionScope, type SessionScope } from "../session-scope";
 import { androidUpdateHeaders, requestMobileUpdateCheck } from "../mobile-update-state";
 
 const pdfType = "application/pdf";
-type PreparedPdf = { uri: string; name: string; scope?: SessionScope };
+export type PreparedPdf = { uri: string; name: string; scope?: SessionScope };
 
-export async function preparePdf(entry: Entry<unknown>): Promise<PreparedPdf> {
+export async function preparePdf(entry: Pick<Entry<unknown>, "id" | "kind" | "number" | "clientId">): Promise<PreparedPdf> {
   assertApiConfigured();
   const scope = getSessionScope();
   const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
@@ -32,7 +32,9 @@ export async function preparePdf(entry: Entry<unknown>): Promise<PreparedPdf> {
     `${API}/${entry.kind}/${entry.id}/document/pdf`,
     uri,
     { headers: { Authorization: `Bearer ${token}`, ...databaseHeaders(), ...androidUpdateHeaders() } },
-  );
+  ).catch(() => {
+    throw Error("Não foi possível baixar o PDF. Verifique a conexão e tente novamente.");
+  });
   assertCurrentSession(scope);
   if (result.status !== 200) {
     if (result.status === 426) {
@@ -47,7 +49,7 @@ export async function preparePdf(entry: Entry<unknown>): Promise<PreparedPdf> {
       assertCurrentSession(scope);
       if (message) throw Error(message);
     }
-    throw Error("Não foi possível obter o arquivo. Tente Gerar PDF novamente.");
+    throw Error("Não foi possível obter o arquivo. Tente novamente.");
   }
   const magic = await FileSystem.readAsStringAsync(result.uri, {
     encoding: FileSystem.EncodingType.Base64,

@@ -1,7 +1,7 @@
 import type { Inspection } from '@/features/inspections/domain/types';
 import type { LocalEntry } from './state';
-import { finalizationIssues } from './finalizationIssues';
-import { normalizeInspectionResult } from '@/contracts/inspection-template';
+import { finalizationIssues } from '@/contracts/shared/finalization-issues';
+import { normalizeInspectionResult } from '@/contracts/shared/inspection-template';
 export type InspectionIssue = { key: string; message: string; target: 'details' | 'checklist' | 'signature'; section: string; path: string[] };
 export function inspectionIssues(inspection: Inspection, meta: Partial<LocalEntry>): InspectionIssue[] {
   const entry = { id: inspection.id, kind: 'inspections' as const, number: inspection.documentFields['000'] || '', clientId: meta.clientId || null, technicianId: meta.technicianId || null, equipmentId: meta.equipmentId || null, date: meta.date || '', status: inspection.finalizedAt ? 'finalized' as const : 'draft' as const, version: meta.version || 0, createdAt: inspection.createdAt, updatedAt: inspection.updatedAt, payload: { ...inspection, documentFields: { ...inspection.documentFields, '011': normalizeInspectionResult(inspection.documentFields['011'] || '') } } };
