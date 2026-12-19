@@ -2,6 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { alert } from '@/shared/components/app-dialog';
 
 import { savePickedImageAsync } from '../storage/inspectionStorage';
+import { lighterPhotoAsync } from './lighterPhoto';
 
 type ImageSource = 'camera' | 'library';
 
@@ -81,8 +82,9 @@ export async function pickAndPersistInspectionImagesAsync(inspectionId: string, 
 
   const images = [];
   for (const asset of result.assets) {
-    const saved = await savePickedImageAsync(asset.uri, inspectionId, itemId);
-    images.push({ ...saved, height: asset.height, width: asset.width });
+    const photo = await lighterPhotoAsync(asset);
+    const saved = await savePickedImageAsync(photo.uri, inspectionId, itemId);
+    images.push({ ...saved, height: photo.height, width: photo.width });
   }
   return images;
 }

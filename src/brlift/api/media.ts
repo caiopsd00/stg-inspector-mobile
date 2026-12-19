@@ -117,15 +117,16 @@ export async function localizeMedia(value: unknown, recordId: string, scope: Ses
     const base = FileSystem.documentDirectory;
     if (!base) throw Error("Armazenamento persistente indisponível.");
     const dir = downloadedMediaDirectory(base, scope.databaseId, recordId);
-    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-    const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
-    assertCurrentSession(scope);
     const name = typeof value.name === "string" ? value.name : "";
     const extension = name.endsWith(".png") ? "png" : "jpg";
     const target = dir + (typeof value.id === "string" ? value.id : createId("media")) + "." + extension;
     // Uploaded file IDs are immutable; keep the offline copy between refreshes.
     const cached = await FileSystem.getInfoAsync(target).catch(() => null);
+    assertCurrentSession(scope);
     if (cached?.exists && !cached.isDirectory && cached.size > 0) return { ...value, uri: target };
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
+    assertCurrentSession(scope);
     const partial = target + "." + createId("part") + ".part";
     try {
       const response = await FileSystem.downloadAsync(

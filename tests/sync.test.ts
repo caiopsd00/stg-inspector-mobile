@@ -513,6 +513,42 @@ describe("persistência e sincronização do código mobile real", () => {
     const revoked = useOperations.getState().reports.filter((item) => item.accessRevoked).map((item) => item.id);
     expect(revoked).toEqual(["removido"]);
   });
+  it("atualizar sem novidades no servidor não redesenha a lista nem grava de novo", async () => {
+    const client = { id: "c", kind: "clients", name: "Cliente", identifier: "1", clientId: null, data: {}, active: true, version: 1 };
+    const inspectionId = useInspectionStore.getState().createInspection();
+    const inspection = { ...inspectionEntry(inspectionId), version: 1 };
+    useInspectionStore.setState({ inspections: [] });
+    useOperations.setState({ inspectionMeta: {} });
+    const remote: Record<string, unknown[]> = { clients: [client], reports: [{ ...record(), version: 1 }], inspections: [inspection] };
+    mock.fetch.mockImplementation((url: string) => response({ items: remote[url.match(/(\w+)(?:\?.*)?$/)![1]] || [] }));
+    await refresh();
+    const operations = useOperations.getState();
+    const { inspections } = useInspectionStore.getState();
+    expect([operations.catalog.length, operations.reports.length, inspections.length]).toEqual([1, 1, 1]);
+
+    await refresh();
+    expect(useOperations.getState().catalog).toBe(operations.catalog);
+    expect(useOperations.getState().reports).toBe(operations.reports);
+    expect(useOperations.getState().inspectionMeta).toBe(operations.inspectionMeta);
+    expect(useInspectionStore.getState().inspections).toBe(inspections);
+
+    remote.clients = [{ ...client, name: "Cliente novo" }];
+    await refresh();
+    expect(useOperations.getState().catalog[0].name).toBe("Cliente novo");
+  });
+  it("cadastro enviado enquanto a lista antiga ainda chega continua ativo e na versão nova", async () => {
+    const item = (id: string, version: number, name = "Novo") => ({ id, kind: "equipment" as const, name, identifier: null, clientId: "c", data: {}, active: true, version });
+    useOperations.setState({ catalog: [{ ...item("criado", 0), pending: true }, { ...item("editado", 1), pending: true }] });
+    mock.fetch.mockImplementation((url: string) => {
+      if (url.endsWith("/catalog/equipment"))
+        useOperations.setState({ catalog: [item("criado", 1), item("editado", 2)] });
+      return response({ items: url.endsWith("/catalog/equipment") ? [item("editado", 1, "Antigo")] : [] });
+    });
+    await refresh();
+    const catalog = useOperations.getState().catalog;
+    expect(catalog.find((entry) => entry.id === "criado")).toMatchObject({ active: true, version: 1 });
+    expect(catalog.find((entry) => entry.id === "editado")).toMatchObject({ name: "Novo", version: 2 });
+  });
   it("digitação é gravada em lote, sem esperar além de um segundo", async () => {
     const writes = (key: string) => writeFile.mock.calls.filter(([name]) => name === key).length;
     const id = useInspectionStore.getState().createInspection();

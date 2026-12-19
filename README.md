@@ -143,6 +143,8 @@ da rolagem ao usuário. Cadastros em modal têm alinhamento independente.
 7. Se houver versões pendentes, o app tenta enviá-las ao trocar de tela, voltar
    ao app ou concluir outra requisição, sem botão extra.
    Fotos e assinaturas permanecem no aparelho.
+   Fotos grandes são guardadas com 3200 px no lado maior, sem cortar nem mudar a
+   proporção: é o mesmo tamanho que a API guarda, com um envio mais rápido.
 8. Use Gerar PDF para obter o documento da API quando estiver conectado.
    Em um Android 10 ou mais recente, **Baixar PDF** salva diretamente em
    Downloads no APK da BR LIFT. No Expo Go, no Android mais antigo ou

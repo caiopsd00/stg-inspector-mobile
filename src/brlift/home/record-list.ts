@@ -29,10 +29,22 @@ export type RecordListItem = {
 const currentName = (catalog: Catalog[], kind: Catalog["kind"], id?: string | null) => catalog.find((item) => item.kind === kind && item.id === id)?.name;
 const sorted = (items: RecordListItem[]) => items.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || a.id.localeCompare(b.id));
 
+// A refresh or a keystroke changes one record and redraws the list. Each row is
+// kept while its record, its metadata and the catalog are the same objects.
+type Row = { item: RecordListItem; meta: unknown; catalog: Catalog[] };
+const rows = new WeakMap<object, Row>();
+function cachedRow(record: object, meta: unknown, catalog: Catalog[], build: () => RecordListItem) {
+  const row = rows.get(record);
+  if (row && row.meta === meta && row.catalog === catalog) return row.item;
+  const item = build();
+  rows.set(record, { item, meta, catalog });
+  return item;
+}
+
 // Presentation only. Callers provide the already-authorized lists. Never
 // mutate records, snapshots, synchronization metadata or offline evidence.
 export function reportListItems(reports: LocalEntry[], catalog: Catalog[]): RecordListItem[] {
-  return sorted(reports.map((entry) => {
+  return sorted(reports.map((entry) => cachedRow(entry, undefined, catalog, () => {
     const payload = entry.payload as LocalEntry["payload"] & { clientSnapshot?: { name?: string }; teamSnapshot?: { technicianId: string; name: string }[] };
     const client = currentName(catalog, "clients", entry.clientId) || entry.clientName || payload.clientSnapshot?.name || "Cliente não informado";
     const team = reportTeam(entry).filter((person) => person.technicianId);
@@ -47,11 +59,11 @@ export function reportListItems(reports: LocalEntry[], catalog: Catalog[]): Reco
       date: recordUpdatedDay(entry.updatedAt), clientId: entry.clientId, technicianIds: team.map((person) => person.technicianId),
       searchText: recordSearchText([entry.number, client, ...names, payload]),
     };
-  }));
+  })));
 }
 
 export function inspectionListItems(inspections: Inspection[], meta: Record<string, Partial<LocalEntry>>, catalog: Catalog[]): RecordListItem[] {
-  return sorted(inspections.map((inspection) => {
+  return sorted(inspections.map((inspection) => cachedRow(inspection, meta[inspection.id], catalog, () => {
     const metadata = meta[inspection.id] || {};
     const number = inspection.documentFields["000"] || inspection.name || "Sem número";
     const client = currentName(catalog, "clients", metadata.clientId) || inspection.clientSnapshot?.name || "Cliente não informado";
@@ -65,7 +77,7 @@ export function inspectionListItems(inspections: Inspection[], meta: Record<stri
       clientId: metadata.clientId || null, technicianIds: metadata.technicianId ? [metadata.technicianId] : [],
       searchText: recordSearchText([number, client, team, inspection]),
     };
-  }));
+  })));
 }
 
 export function filterRecords(items: RecordListItem[], query: string, filter: ListFilters = emptyListFilters()) {
@@ -78,7 +90,8 @@ export function filterRecords(items: RecordListItem[], query: string, filter: Li
   );
 }
 
+const cardDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
 export function recordDate(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
+  return Number.isNaN(date.getTime()) ? "" : cardDate.format(date);
 }

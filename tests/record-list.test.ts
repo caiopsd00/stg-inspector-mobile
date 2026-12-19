@@ -50,6 +50,21 @@ describe("apresentação da lista mobile", () => {
     expect(item.client).toBe("Guincho São José"); expect(item.published).toBe(true);
     expect(JSON.stringify(inspection)).toBe(original);
   });
+  it("refaz só o cartão que mudou, e todos quando um cadastro muda", () => {
+    const [kept, edited] = [report("kept"), report("edited")];
+    const before = reportListItems([kept, edited], catalog);
+    const after = reportListItems([kept, { ...edited, number: "2026-002" }], catalog);
+    const find = (items: typeof before, id: string) => items.find((item) => item.id === id)!;
+    expect(find(after, "kept")).toBe(find(before, "kept"));
+    expect(find(after, "edited").number).toBe("2026-002");
+    const renamed = catalog.map((item) => item.id === "c" ? { ...item, name: "Novo nome" } : item);
+    expect(reportListItems([kept], renamed)[0].client).toBe("Novo nome");
+
+    const inspection = createInspection();
+    const meta = (version: number) => ({ [inspection.id]: { version, syncedAt: inspection.updatedAt } });
+    expect(inspectionListItems([inspection], meta(0), catalog)[0].published).toBe(false);
+    expect(inspectionListItems([inspection], meta(1), catalog)[0].published).toBe(true);
+  });
   it("lista vazia e datas incompletas não causam erro", () => {
     expect(filterRecords([], "")).toEqual([]);
     expect(recordDate("inválida")).toBe("");

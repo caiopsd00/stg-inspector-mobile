@@ -207,8 +207,15 @@ export async function clearRejectedAttempt(entry: Entry<unknown>) {
   );
 }
 
+// Every store write redraws the list and saves to disk. Most refreshes bring back
+// exactly what the device already has, so those writes are skipped.
+const sameContent = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 export async function refreshCatalogKind(kind: CatalogKind, scope = getSessionScope()) {
   assertCurrentSession(scope);
+  // Pending items may reach the server while this older list is on its way: they
+  // are neither removed for not being in it nor replaced by its older version.
+  const published = new Set(useOperations.getState().catalog.filter((item) => !item.pending).map((item) => item.id));
   const { items } = await request<{ items: LocalCatalog[] }>(
     `/catalog/${kind}`,
   );
@@ -220,11 +227,14 @@ export async function refreshCatalogKind(kind: CatalogKind, scope = getSessionSc
     const ids = new Set(updates.map((item) => item.id));
     catalog = [...updates.reverse(), ...catalog.filter((item) => !ids.has(item.id))];
   };
-  const byId = new Map(catalog.map((item) => [item.id, item]));
+  const known = new Map(catalog.map((item) => [item.id, item]));
+  const byId = new Map(known);
   const refreshed: LocalCatalog[] = [];
   for (const item of items) {
     const previous = byId.get(item.id);
-    const next: LocalCatalog = !previous?.pending
+    const next: LocalCatalog = previous && !previous.pending && previous.version > item.version
+      ? previous
+      : !previous?.pending
       ? { ...previous, ...item, permissionUserId: scope.actorId }
       : { ...previous, permissions: item.permissions, lastReports: item.lastReports, permissionUserId: scope.actorId };
     byId.set(item.id, next);
@@ -232,11 +242,12 @@ export async function refreshCatalogKind(kind: CatalogKind, scope = getSessionSc
     if (index >= 0) refreshed.splice(index, 1);
     refreshed.push(next);
   }
-  moveToFront(refreshed);
   const remoteIds = new Set(items.map((remote) => remote.id));
-  moveToFront(catalog
-    .filter((item) => item.kind === kind && !item.pending && !remoteIds.has(item.id))
-    .map((old) => ({ ...old, active: false })));
+  const removed = catalog.filter((item) => item.kind === kind && !item.pending && published.has(item.id) && !remoteIds.has(item.id));
+  if (removed.every((item) => item.active === false) &&
+      refreshed.every((item) => sameContent(item, known.get(item.id)))) return;
+  moveToFront(refreshed);
+  moveToFront(removed.map((old) => ({ ...old, active: false })));
   useOperations.setState({ catalog });
 }
 
@@ -285,16 +296,22 @@ async function refreshAll(scope: SessionScope) {
     useOperations.getState().setUser(session.user);
   }
   // Pending saves are sent separately; reads must not overwrite local edits.
-  for (const kind of catalogKinds) await refreshCatalogKind(kind, scope);
+  const before = useOperations.getState();
+  // The server is far from the phones: asking for everything at once waits for
+  // one round trip instead of one per list.
+  const [reports, inspections] = await Promise.all([
+    allRecords("reports", scope),
+    allRecords("inspections", scope),
+    ...catalogKinds.map((kind) => refreshCatalogKind(kind, scope)),
+  ]);
 
   let skipped = 0;
   for (const kind of ["reports", "inspections"] as const) {
     assertCurrentSession(scope);
-    const before = useOperations.getState();
     const observedVersions = kind === "reports"
       ? new Map(before.reports.map((entry) => [entry.id, entry.version]))
       : new Map(Object.entries(before.inspectionMeta).map(([id, meta]) => [id, meta.version]));
-    const items = await allRecords(kind, scope);
+    const items = kind === "reports" ? reports : inspections;
     // A successful unfiltered list is authoritative for access. Preserve local
     // edits/files, but do not keep showing records removed from this user's team.
     const allowed = new Set(items.map((item) => item.id));
@@ -365,12 +382,8 @@ async function refreshAll(scope: SessionScope) {
         if (now && (now.updatedAt !== meta?.syncedAt || (meta?.version || 0) > item.version)) continue;
       }
       if (kind === "reports") {
-        operations.putReport({
-          ...item,
-          payload: payload as Report,
-          syncedAt: item.updatedAt,
-          ...access,
-        });
+        const next = { ...item, payload: payload as Report, syncedAt: item.updatedAt, ...access };
+        if (!sameContent(next, latest.reports.find((report) => report.id === item.id))) operations.putReport(next);
       } else {
         const remoteInspection = payload as Inspection & {
           signature?: { uri?: string };
@@ -387,13 +400,11 @@ async function refreshAll(scope: SessionScope) {
         if (remoteInspection.signature?.uri && remoteInspection.clientSignature !== null) {
           inspection.signatureUri = remoteInspection.signature.uri;
         }
-        useInspectionStore.getState().replaceInspection(inspection);
-        operations.meta(item.id, {
-          ...item,
-          payload: undefined,
-          syncedAt: item.updatedAt,
-          ...access,
-        });
+        const store = useInspectionStore.getState();
+        if (!sameContent(inspection, store.inspections.find((current) => current.id === item.id))) store.replaceInspection(inspection);
+        const meta = { ...item, payload: undefined, syncedAt: item.updatedAt, ...access };
+        const knownMeta = latest.inspectionMeta[item.id];
+        if (!knownMeta || !sameContent({ ...knownMeta, ...meta }, knownMeta)) operations.meta(item.id, meta);
       }
     }
   }
